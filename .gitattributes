@@ -1,0 +1,8 @@
+# Scripts and config read inside Linux containers keep LF line endings
+*.sh       text eol=lf
+Caddyfile  text eol=lf
+*.yml      text eol=lf
+*.json     text eol=lf
+*.sql      text eol=lf
+*.js       text eol=lf
+Dockerfile text eol=lf

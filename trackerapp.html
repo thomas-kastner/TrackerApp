@@ -281,7 +281,12 @@ dialog.wide { width: min(640px, calc(100vw - 32px)); }
 .check input { width: 16px; height: 16px; accent-color: var(--teal); }
 .cfg-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; max-height: 320px; overflow-y: auto; }
 .cfg-list li { display: flex; align-items: center; gap: 6px; }
-.cfg-list input.card-title { flex: 0 1 9em; }
+.cfg-list li.card-row { display: grid; gap: 6px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.card-row-top { display: flex; align-items: center; gap: 6px; }
+.cat-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.cat-chips button { padding: 0.2rem 0.6rem; border: 1px solid var(--line); border-radius: 999px; background: var(--card); color: var(--body); font: inherit; font-size: 0.8125rem; cursor: pointer; }
+.cat-chips button[aria-pressed="true"] { background: var(--teal); border-color: var(--teal); color: #fff; }
+.cat-chips button:disabled { cursor: default; opacity: 0.75; }
 .cfg-list input { flex: 1 1 auto; min-width: 0; border: 1px solid var(--line); background: var(--card); border-radius: var(--radius); padding: 0.3rem 0.6rem; color: var(--body); }
 .cfg-list .n { font-size: 0.75rem; color: var(--muted); min-width: 4.5em; text-align: right; }
 .cfg-add { display: flex; gap: 6px; flex-wrap: wrap; }
@@ -470,6 +475,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
     <section aria-labelledby="usH" id="usersSec" hidden>
       <h2 id="usH"><span data-de="Benutzer">Users</span> <small id="userCount"></small></h2>
       <div class="panel">
+        <p class="hint pad" id="srvUserHint" hidden data-de="Neue Personen legen Admins in Keycloak an (Benutzerverwaltung). Sie erscheinen hier nach ihrer ersten Anmeldung. „Entfernen“ sperrt den Zugang zum Tracker.">New people are created by Admins in Keycloak (user management). They appear here after their first sign-in. Remove blocks their access to the tracker.</p>
         <div class="toolbar">
           <div class="add-user" id="addUser" hidden>
             <label for="userSearch" data-de="Benutzer hinzufügen">Add user</label>
@@ -486,9 +492,9 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
         </div>
         <div class="foot roles-help">
           <span data-lang-only="en"><b>Admin</b> manages users, deletes items and change log entries. <b>Member</b> adds and edits items. <b>Read-only</b> looks only.
-          Admins are the people with Editor or Owner access in the Share menu. Who can open the tracker at all is set in the Share menu; to block a Read-only person from changes completely, give them Viewer access there.</span>
+          <span class="claude-only">Admins are the people with Editor or Owner access in the Share menu. Who can open the tracker at all is set in the Share menu; to block a Read-only person from changes completely, give them Viewer access there.</span><span class="srv-only" hidden>Roles are set here. Accounts, passwords and two-factor sign-in (MFA) are managed in Keycloak.</span></span>
           <span data-lang-only="de" hidden><b>Admin</b> verwaltet Benutzer und löscht Einträge und Protokolleinträge. <b>Mitglied</b> legt Einträge an und bearbeitet sie. <b>Nur lesen</b> kann nur ansehen.
-          Admins sind die Personen mit Bearbeiter- oder Eigentümer-Zugriff im Freigabe-Menü. Wer den Tracker überhaupt öffnen kann, wird im Freigabe-Menü festgelegt; um eine Person mit „Nur lesen“ vollständig von Änderungen auszuschließen, geben Sie ihr dort Betrachter-Zugriff.</span>
+          <span class="claude-only">Admins sind die Personen mit Bearbeiter- oder Eigentümer-Zugriff im Freigabe-Menü. Wer den Tracker überhaupt öffnen kann, wird im Freigabe-Menü festgelegt; um eine Person mit „Nur lesen“ vollständig von Änderungen auszuschließen, geben Sie ihr dort Betrachter-Zugriff.</span><span class="srv-only" hidden>Rollen werden hier vergeben. Konten, Passwörter und die Zwei-Faktor-Anmeldung (MFA) werden in Keycloak verwaltet.</span></span>
         </div>
       </div>
     </section>
@@ -590,6 +596,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
   <div class="set-body">
     <div class="tabs" role="tablist" aria-label="Settings sections" data-de-aria="Bereiche der Einstellungen">
       <button class="tab" type="button" role="tab" data-tab="display" aria-selected="true" data-de="Meine Anzeige">My display</button>
+      <button class="tab" type="button" role="tab" data-tab="cards" aria-selected="false" data-de="Kacheln">Cards</button>
       <button class="tab" type="button" role="tab" data-tab="categories" aria-selected="false" data-de="Kategorien">Categories</button>
       <button class="tab" type="button" role="tab" data-tab="companies" aria-selected="false" data-de="Firmen">Companies</button>
       <button class="tab" type="button" role="tab" data-tab="export" aria-selected="false">Export</button>
@@ -609,6 +616,17 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
       <div class="checks">
         <label class="check"><input type="checkbox" id="setShowLog"> <span data-de="Änderungsprotokoll anzeigen">Show the change log</span></label>
         <label class="check"><input type="checkbox" id="setShowUsers"> <span data-de="Benutzer anzeigen">Show users</span></label>
+        <label class="check" hidden><input type="checkbox" id="setRemind"> <span data-de="E-Mail-Erinnerungen für meine Einträge">Email reminders for my items</span></label>
+      </div>
+    </div>
+
+    <div class="tabpanel" data-panel="cards" role="tabpanel" hidden>
+      <p class="hint" id="cardHint"></p>
+      <ol class="cfg-list" id="cardList"></ol>
+      <div class="cfg-add" id="cardAdd">
+        <label class="sr" for="newCard" data-de="Neue Kachel">New card</label>
+        <input id="newCard" maxlength="60" placeholder="New card" autocomplete="off" data-de-ph="Neue Kachel">
+        <button class="btn btn-primary btn-sm" id="addCardBtn" type="button" data-de="Kachel hinzufügen">Add card</button>
       </div>
     </div>
 
@@ -637,7 +655,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
       <div class="export-rows">
         <div><strong data-de="Einträge">Items</strong><span class="hint" id="expItemsN"></span><button class="btn btn-sm" type="button" data-export="items" data-de="CSV herunterladen">Download CSV</button></div>
         <div><strong data-de="Änderungsprotokoll">Change log</strong><span class="hint" id="expLogN"></span><button class="btn btn-sm" type="button" data-export="log" data-de="CSV herunterladen">Download CSV</button></div>
-        <div><strong data-de="Alles">Everything</strong><span class="hint" data-de="Einträge, Protokoll, Kategorien, Firmen">Items, change log, categories, companies</span><button class="btn btn-sm" type="button" data-export="json" data-de="JSON herunterladen">Download JSON</button></div>
+        <div><strong data-de="Alles">Everything</strong><span class="hint" data-de="Einträge, Protokoll, Kacheln, Kategorien, Firmen">Items, change log, cards, categories, companies</span><button class="btn btn-sm" type="button" data-export="json" data-de="JSON herunterladen">Download JSON</button></div>
       </div>
     </div>
   </div>
@@ -695,6 +713,9 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
   const ROLE = { admin: "Admin", member: "Member", readonly: "Read-only" };
   let syncMsg = ["Connecting", "Verbinde", ""];
   let dbMode = false;        // false = local fallback, everything allowed
+  let srvMode = false;       // true = own server (Docker install): REST API, Keycloak sign-in
+  let srvRole = "";          // this viewer's role as the server knows it
+  let srvSession = null;     // {user, accountUrl}
   let isEditor = false;      // platform admin level (Editor or Owner)
   let writeAllowed = null;   // platform: may write shared data (null = not told)
   let role = "admin";        // this viewer's effective role
@@ -704,6 +725,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
   let usersStore = null;     // {setRole, removeUser}
   function computeRole() {
     if (!dbMode) return localUser || "readonly";
+    if (srvMode) return ["admin", "member", "readonly"].includes(srvRole) ? srvRole : "readonly";
     if (isEditor) return "admin";
     if (writeAllowed === false) return "readonly";
     if (me && roleDocs[me] && roleDocs[me].role === "readonly") return "readonly";
@@ -902,12 +924,18 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
     itemId: s(d.itemId, 80),
     itemTitle: s(d.itemTitle, 200),
     by: s(d.by, 200),
-    changes: Array.isArray(d.changes) ? d.changes.slice(0, 10).map((c) => ({ field: s(c && c.field, 20), from: s(c && c.from, 300), to: s(c && c.to, 300) })) : [],
+    changes: Array.isArray(d.changes) ? d.changes.slice(0, 10).map((c) => ({ field: s(c && c.field, 20), from: s(c && c.from, 600), to: s(c && c.to, 600) })) : [],
   });
   const showVal = (field, v) => {
     if (!v) return field === "due" ? L("Open end", "Offenes Ende") : "-";
     if (field === "status") return STATUS[v] || v;
     if (field === "prio") return PRIO[v] || v;
+    // the server stores the due rule as data, so it reads in the viewer's language
+    if (field === "due" && v.startsWith("§")) {
+      try { const o = JSON.parse(v.slice(1)) || {}; return dueText({ due: DATE_RE.test(o.due || "") ? o.due : "", dueTime: TIME_RE.test(o.dueTime || "") ? o.dueTime : "", rep: cleanRep(o.rep) }) || L("Open end", "Offenes Ende"); }
+      catch (_) { return v; }
+    }
+    if (field === "notes" && v.startsWith("§fmt§")) { const t = v.slice(5); return (t.length > 60 ? t.slice(0, 60) + "…" : t || "-") + L(" (formatting or images changed)", " (Formatierung oder Bilder geändert)"); }
     if (field === "notes") return v.length > 60 ? v.slice(0, 60) + "…" : v;
     return v;
   };
@@ -948,14 +976,17 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
     return c;
   }
   function renderCards() {
-    const cards = [card(L("All items", "Alle Einträge"), L("Every task and follow-up in this tracker", "Alle Aufgaben und Nachverfolgungen in diesem Tracker"), statsFor(items), (f) => jump("", f), "")];
-    // Defined categories sit right after "All items" in their set order, then the rest alphabetically
-    const rank = (c) => { const i = catDefs.indexOf(c); return i < 0 ? 1e6 : i; };
-    const cats = categories().sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
-    cats.forEach((cat) => cards.push(card(cardTitle(cat), L("Items in the category ", "Einträge der Kategorie ") + cat, statsFor(items.filter((i) => i.category === cat)), (f) => jump(cat, f), cat)));
+    const tiles = [card(L("All items", "Alle Einträge"), L("Every task and follow-up in this tracker", "Alle Aufgaben und Nachverfolgungen in diesem Tracker"), statsFor(items), (f) => jump("", f), "")];
+    // Cards follow "All items" in their set order; each shows the items of the categories assigned to it
+    const list = cards();
+    list.forEach((cd) => {
+      const names = cardCatNames(cd);
+      const desc = names.length ? L("Items in ", "Einträge in ") + names.join(", ") : L("No categories assigned yet", "Noch keine Kategorien zugeordnet");
+      tiles.push(card(cd.title, desc, statsFor(items.filter((i) => names.includes(i.category))), (f) => jump("card:" + cd.id, f), ""));
+    });
     const none = items.filter((i) => !i.category);
-    if (none.length && cats.length) cards.push(card(L("Uncategorized", "Ohne Kategorie"), L("Items without a category", "Einträge ohne Kategorie"), statsFor(none), (f) => jump("", f), ""));
-    $("cards").replaceChildren(...cards);
+    if (none.length && list.length) tiles.push(card(L("Uncategorized", "Ohne Kategorie"), L("Items without a category", "Einträge ohne Kategorie"), statsFor(none), (f) => jump("", f), ""));
+    $("cards").replaceChildren(...tiles);
   }
   function jump(cat, f) {
     prefCat = cat; applyCard();
@@ -969,15 +1000,19 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
   function renderItems() {
     const cats = categories();
     const catSel = $("cat");
-    catSel.replaceChildren(new Option(L("All categories", "Alle Kategorien"), ""), ...cats.map((c) => new Option(c, c)));
-    catSel.value = cats.includes(prefCat) ? prefCat : "";   // keep the remembered choice until its category has loaded
+    const cl = cards(), gCards = document.createElement("optgroup"), gCats = document.createElement("optgroup");
+    gCards.label = L("Cards", "Kacheln"); cl.forEach((cd) => gCards.append(new Option(cd.title, "card:" + cd.id)));
+    gCats.label = L("Categories", "Kategorien"); cats.forEach((c) => gCats.append(new Option(c, c)));
+    catSel.replaceChildren(new Option(L("All categories", "Alle Kategorien"), ""), ...(cl.length ? [gCards] : []), gCats);
+    catSel.value = okVal("cat", prefCat) ? prefCat : "";   // keep the remembered choice until its card or category has loaded
+    const catSet = catSel.value.startsWith("card:") ? new Set(cardCatNames(cardById(catSel.value.slice(5)))) : null;
 
     const q = $("q").value.trim().toLowerCase(), f = $("statusF").value;
     const list = items.filter((i) => {
       if (f === "active" && i.status === "done") return false;
       if (STATUS[f] && i.status !== f) return false;
       if (f === "late" && !isLate(i)) return false;
-      if (catSel.value && i.category !== catSel.value) return false;
+      if (catSet ? !catSet.has(i.category) : catSel.value && i.category !== catSel.value) return false;
       if ($("comp").value && i.company !== $("comp").value) return false;
       if (q && !(i.title + " " + i.notes + " " + i.category + " " + i.company).toLowerCase().includes(q)) return false;
       return true;
@@ -1135,6 +1170,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
   const userIds = () => [...new Set([...Object.keys(memberDocs), ...Object.keys(roleDocs), ...(me ? [me] : [])])];
   function roleOf(id) {
     if (id === me) return role;
+    if (srvMode) return (roleDocs[id] && roleDocs[id].role) || "member";
     const a = access[id];
     if ((memberDocs[id] && memberDocs[id].editor) || (a && (a.includes("editor") || a.includes("owner") || a.includes("manager")))) return "admin";
     if (roleDocs[id] && roleDocs[id].role === "readonly") return "readonly";
@@ -1172,7 +1208,14 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
     if (signedIn) hb.append(roleChip(role));
     head.append(hb); parts.push(head);
 
-    if (dbMode) {
+    if (srvMode) {
+      const sec = el("div", "menu-sec");
+      sec.append(el("p", "hint", L("Signed in with your TrackerApp account. Admins set roles in the Users section.", "Angemeldet mit Ihrem TrackerApp-Konto. Admins vergeben Rollen im Bereich Benutzer.")));
+      const a = el("a", "menu-item", L("Password and two-factor sign-in (MFA)", "Passwort und Zwei-Faktor-Anmeldung (MFA)"));
+      a.href = (srvSession && srvSession.accountUrl) || "#"; a.target = "_blank"; a.rel = "noopener"; sec.append(a);
+      const o = el("a", "menu-item", L("Sign out", "Abmelden")); o.href = "/auth/logout"; sec.append(o);
+      parts.push(sec);
+    } else if (dbMode) {
       const sec = el("div", "menu-sec");
       if (me) {
         sec.append(el("p", "hint", L("Signed in with your Claude account. Your role comes from the Share menu and the Users section.", "Angemeldet mit Ihrem Claude-Konto. Ihre Rolle ergibt sich aus dem Freigabe-Menü und dem Bereich Benutzer.")));
@@ -1225,6 +1268,24 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
   const cardTitle = (cat) => { const d = catDocs.find((x) => x.name === cat); return (d && d.title) || cat; };
   const catDoc = (c, extra) => ({ name: c.name, order: c.order, ...(c.title ? { title: c.title } : {}), ...extra });
   const byName = (a, b) => a.localeCompare(b, undefined, { sensitivity: "base" });
+  // ---------- cards: overview tiles, each showing the items of one or more categories ----------
+  let cardList = null;       // null = never set up: one card per category, as before
+  function setCards(list) {
+    cardList = Array.isArray(list) ? list.map((c, n) => ({
+      id: s(c && c.id, 80), title: s(c && c.title, 60).trim(), order: +(c && c.order) || n + 1,
+      cats: Array.isArray(c && c.cats) ? [...new Set(c.cats.map((x) => s(x, 80)).filter(Boolean))].slice(0, 50) : [],
+    })).filter((c) => c.id && c.title).sort((a, b) => a.order - b.order) : null;
+  }
+  // Until cards are set up, every category (and every category only found on items) has its own card
+  function cards() {
+    if (cardList) return cardList;
+    const out = catDocs.map((c, n) => ({ id: c.id, title: c.title || c.name, order: n + 1, cats: [c.id] }));
+    [...new Set(items.map((i) => i.category).filter((c) => c && !catDefs.includes(c)))].sort(byName)
+      .forEach((c) => out.push({ id: "name:" + c, title: c, order: out.length + 1, cats: ["name:" + c] }));
+    return out;
+  }
+  const cardCatNames = (cd) => (cd ? cd.cats.map((id) => (id.startsWith("name:") ? id.slice(5) : (catDocs.find((c) => c.id === id) || {}).name)).filter(Boolean) : []);
+  const cardById = (id) => cards().find((c) => c.id === id);
   function setCompanies(list) {
     companies = (Array.isArray(list) ? [...new Set(list.map((c) => s(c, 60).trim()).filter(Boolean))] : COMPANIES.slice()).sort(byName);
   }
@@ -1265,14 +1326,20 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
     $("setShowLog").checked = !d.hideLog;
     $("setShowUsers").checked = !d.hideUsers;
     $("setShowUsers").closest("label").hidden = !dbMode;
+    $("setRemind").checked = !d.noReminders;
+    $("setRemind").closest("label").hidden = !srvMode;
 
     const admin = isAdmin();
-    $("catHint").textContent = admin ? L("Categories appear as overview cards in this order, right after All items. Renaming also renames the category on its items.", "Kategorien erscheinen in dieser Reihenfolge als Übersichtskarten direkt nach „Alle Einträge“. Beim Umbenennen wird die Kategorie auch in ihren Einträgen umbenannt.") : L("Only Admins can change categories.", "Nur Admins können Kategorien ändern.");
+    $("catHint").textContent = admin ? L("Categories are what items are filed under. Which cards show them is set in the Cards tab. Renaming also renames the category on its items.", "Kategorien ordnen die Einträge. Welche Kacheln sie anzeigen, legen Sie im Reiter Kacheln fest. Beim Umbenennen wird die Kategorie auch in ihren Einträgen umbenannt.") : L("Only Admins can change categories.", "Nur Admins können Kategorien ändern.");
+    $("cardHint").textContent = admin ? L("Cards appear on the overview in this order, right after All items. Each card shows the items of the categories ticked on it; a category can be on several cards or on none.", "Kacheln erscheinen in dieser Reihenfolge in der Übersicht, direkt nach „Alle Einträge“. Jede Kachel zeigt die Einträge der angehakten Kategorien; eine Kategorie kann auf mehreren oder auf keiner Kachel liegen.") : L("Only Admins can change cards.", "Nur Admins können Kacheln ändern.");
+    $("cardAdd").hidden = !admin;
+    const cl = cards();
+    $("cardList").replaceChildren(...cl.map((cd, n) => cardRow(cd, n, cl.length, admin)));
     $("compHint").textContent = admin ? L("The Company drop-down lists these in alphabetical order. Renaming also renames the company on its items.", "Die Firmen-Auswahl listet diese alphabetisch. Beim Umbenennen wird die Firma auch in ihren Einträgen umbenannt.") : L("Only Admins can change companies.", "Nur Admins können Firmen ändern.");
     $("catAdd").hidden = $("compAdd").hidden = !admin;
 
     const count = (field, v) => items.filter((i) => i[field] === v).length;
-    $("catList2").replaceChildren(...catDocs.map((c, n) => cfgRow("cat", c.id, c.name, count("category", c.name), admin, n, catDocs.length)));
+    $("catList2").replaceChildren(...[...catDocs].sort((a, b) => byName(a.name, b.name)).map((c) => cfgRow("cat", c.id, c.name, count("category", c.name), admin, -1, 0)));
     $("compList").replaceChildren(...companies.map((c) => cfgRow("comp", c, c, count("company", c), admin, -1, 0)));
     $("expItemsN").textContent = nItems(items.length);
     $("expLogN").textContent = logs.length + " " + L(logs.length === 1 ? "entry" : "entries", logs.length === 1 ? "Eintrag" : "Einträge");
@@ -1282,20 +1349,8 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
     const inp = el("input"); inp.value = name; inp.maxLength = 60; inp.disabled = !admin;
     inp.dataset.kind = kind; inp.dataset.key = key; inp.setAttribute("aria-label", L("Name of ", "Name von ") + name);
     li.append(inp);
-    if (kind === "cat") {
-      const c = catDocs.find((d) => d.id === key) || {};
-      const t = el("input", "card-title"); t.value = c.title || ""; t.maxLength = 60; t.disabled = !admin; t.placeholder = L("Card headline", "Kacheltitel");
-      t.title = L("Shown as the card headline instead of the name (optional)", "Wird statt des Namens als Kacheltitel angezeigt (optional)");
-      t.dataset.kind = "cattitle"; t.dataset.key = key; t.setAttribute("aria-label", L("Card headline of ", "Kacheltitel von ") + name);
-      li.append(t);
-    }
     li.append(el("span", "n", nItems(n)));
     if (admin) {
-      if (kind === "cat") {
-        const up = el("button", "btn-icon", "↑"); up.type = "button"; up.disabled = idx === 0; up.dataset.move = "-1"; up.dataset.key = key; up.setAttribute("aria-label", L("Move " + name + " up", name + " nach oben"));
-        const dn = el("button", "btn-icon", "↓"); dn.type = "button"; dn.disabled = idx === total - 1; dn.dataset.move = "1"; dn.dataset.key = key; dn.setAttribute("aria-label", L("Move " + name + " down", name + " nach unten"));
-        li.append(up, dn);
-      }
       const armed = cfgArmed === kind + ":" + key;
       const del = el("button", "btn btn-sm btn-danger" + (armed ? " armed" : ""), armed ? L("Remove for good", "Endgültig entfernen") : L("Remove", "Entfernen"));
       del.type = "button"; del.dataset.remove = kind; del.dataset.key = key;
@@ -1332,6 +1387,62 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
         toast(L("Company renamed to ", "Firma umbenannt in ") + to + (n ? " (" + nItems(n) + ")" : ""));
       } catch (err) { toast(errText(err)); renderSettings(); }
     }
+  }
+  // A card: title, place on the overview and the categories it shows
+  function cardRow(cd, idx, total, admin) {
+    const li = el("li", "card-row"), top = el("div", "card-row-top");
+    const t = el("input"); t.value = cd.title; t.maxLength = 60; t.disabled = !admin; t.dataset.cardTitle = cd.id; t.setAttribute("aria-label", L("Title of card ", "Titel der Kachel ") + cd.title);
+    top.append(t);
+    if (admin) {
+      const up = el("button", "btn-icon", "↑"); up.type = "button"; up.disabled = idx === 0; up.dataset.cardMove = "-1"; up.dataset.key = cd.id; up.setAttribute("aria-label", L("Move " + cd.title + " up", cd.title + " nach oben"));
+      const dn = el("button", "btn-icon", "↓"); dn.type = "button"; dn.disabled = idx === total - 1; dn.dataset.cardMove = "1"; dn.dataset.key = cd.id; dn.setAttribute("aria-label", L("Move " + cd.title + " down", cd.title + " nach unten"));
+      const armed = cfgArmed === "card:" + cd.id;
+      const del = el("button", "btn btn-sm btn-danger" + (armed ? " armed" : ""), armed ? L("Remove for good", "Endgültig entfernen") : L("Remove", "Entfernen"));
+      del.type = "button"; del.dataset.cardRemove = cd.id;
+      top.append(up, dn, del);
+    }
+    li.append(top);
+    const chips = el("div", "cat-chips");
+    chips.setAttribute("role", "group"); chips.setAttribute("aria-label", L("Categories on ", "Kategorien auf ") + cd.title);
+    const opts = [...catDocs.map((c) => ({ id: c.id, name: c.name })), ...cd.cats.filter((id) => id.startsWith("name:")).map((id) => ({ id, name: id.slice(5) }))].sort((a, b) => byName(a.name, b.name));
+    opts.forEach((c) => {
+      const b = el("button", null, c.name); b.type = "button"; b.dataset.cardCat = cd.id; b.dataset.cat = c.id;
+      b.setAttribute("aria-pressed", String(cd.cats.includes(c.id))); b.disabled = !admin; chips.append(b);
+    });
+    if (!opts.length) chips.append(el("span", "hint", L("Add categories first.", "Legen Sie zuerst Kategorien an.")));
+    li.append(chips);
+    return li;
+  }
+  // Every change saves the whole card list (the first change turns the automatic cards into set ones)
+  async function saveCardList(list, msg) {
+    try { await cfgStore.saveCards(list.map((c, n) => ({ id: c.id, title: c.title, order: n + 1, cats: c.cats }))); if (msg) toast(msg); }
+    catch (err) { toast(errText(err)); renderSettings(); }
+  }
+  function renameCard(id, value) {
+    const to = value.trim(), cd = cardById(id);
+    if (!cd || !to || to === cd.title) { renderSettings(); return; }
+    saveCardList(cards().map((c) => (c.id === id ? { ...c, title: to } : c)), L("Card renamed to ", "Kachel umbenannt in ") + to);
+  }
+  function moveCard(id, dir) {
+    const list = cards().slice(), i = list.findIndex((c) => c.id === id), j = i + dir;
+    if (i < 0 || j < 0 || j >= list.length) return;
+    [list[i], list[j]] = [list[j], list[i]];
+    saveCardList(list);
+  }
+  function removeCard(id) {
+    if (cfgArmed !== "card:" + id) { cfgArmed = "card:" + id; renderSettings(); return; }
+    cfgArmed = null;
+    const cd = cardById(id);
+    saveCardList(cards().filter((c) => c.id !== id), L("Card " + (cd ? cd.title : "") + " removed. Its categories and items stay.", "Kachel " + (cd ? cd.title : "") + " entfernt. Ihre Kategorien und Einträge bleiben."));
+  }
+  function toggleCardCat(id, cat) {
+    saveCardList(cards().map((c) => (c.id !== id ? c : { ...c, cats: c.cats.includes(cat) ? c.cats.filter((x) => x !== cat) : [...c.cats, cat] })));
+  }
+  function addCard() {
+    const inp = $("newCard"), title = inp.value.trim();
+    if (!title) { inp.focus(); return; }
+    saveCardList([...cards(), { id: slug(title), title, cats: [] }], L("Card " + title + " added. Tick its categories below.", "Kachel " + title + " hinzugefügt. Haken Sie unten ihre Kategorien an."));
+    inp.value = "";
   }
   async function moveCat(key, dir) {
     const list = catDocs.slice(), i = list.findIndex((d) => d.id === key), j = i + dir;
@@ -1379,7 +1490,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
   function saveDisplay() {
     prefs.display = {
       theme: $("setTheme").value, defSort: $("setDefSort").value, defStatus: $("setDefStatus").value,
-      hideLog: !$("setShowLog").checked, hideUsers: !$("setShowUsers").checked, lang,
+      hideLog: !$("setShowLog").checked, hideUsers: !$("setShowUsers").checked, lang, noReminders: !$("setRemind").checked,
     };
     applyDisplay(); renderUsers(); applyCard(); renderItems(); savePrefs();
   }
@@ -1394,7 +1505,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
       catch (err) { if (!err || err.code !== "declined") toast(L("The file was not saved. ", "Die Datei wurde nicht gespeichert. ") + (err && err.code === "host_unavailable" ? L("Open the tracker in a browser to download.", "Öffnen Sie den Tracker im Browser zum Herunterladen.") : L("Try again in a moment.", "Versuchen Sie es gleich noch einmal."))); }
       return;
     }
-    if (dbMode) { toast(L("Downloads aren't available here. Open the tracker in a browser.", "Downloads sind hier nicht verfügbar. Öffnen Sie den Tracker im Browser.")); return; }
+    if (dbMode && !srvMode) { toast(L("Downloads aren't available here. Open the tracker in a browser.", "Downloads sind hier nicht verfügbar. Öffnen Sie den Tracker im Browser.")); return; }
     const a = el("a"); a.href = URL.createObjectURL(new Blob([data], { type: "application/octet-stream" })); a.download = filename;
     document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
@@ -1412,7 +1523,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
         l.changes.map((c) => (FIELD[c.field] || c.field) + ": " + (l.action === "created" ? showVal(c.field, c.to) : showVal(c.field, c.from) + " -> " + showVal(c.field, c.to))).join(" | ")]));
       return saveFile("trackerapp-changelog-" + day + ".csv", csv(rows));
     }
-    const all = { exportedAt: new Date().toISOString(), items, log: logs, categories: catDocs, companies };
+    const all = { exportedAt: new Date().toISOString(), items, log: logs, cards: cards(), categories: catDocs, companies };
     return saveFile("trackerapp-backup-" + day + ".json", JSON.stringify(all, null, 2));
   }
 
@@ -1421,9 +1532,12 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
     const sec = $("usersSec");
     sec.hidden = !dbMode || !!(prefs.display && prefs.display.hideUsers);
     if (sec.hidden) return;
-    $("addUser").hidden = !isAdmin();
-    $("accCol").hidden = !isAdmin();
-    $("checkAccess").hidden = !isAdmin();
+    $("addUser").hidden = !isAdmin() || srvMode;
+    $("accCol").hidden = !isAdmin() || srvMode;
+    $("checkAccess").hidden = !isAdmin() || srvMode;
+    $("srvUserHint").hidden = !srvMode || !isAdmin();
+    document.querySelectorAll(".roles-help .claude-only").forEach((x) => { x.hidden = srvMode; });
+    document.querySelectorAll(".roles-help .srv-only").forEach((x) => { x.hidden = !srvMode; });
     const counts = {};
     logs.forEach((l) => { if (l.by) counts[l.by] = (counts[l.by] || 0) + 1; });
     const rank = { admin: 0, member: 1, readonly: 2 };
@@ -1439,17 +1553,18 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
       if (id === me) who.append(el("span", "you", L("you", "Sie")));
       if (p && p.guest) who.append(el("span", "you", L("guest", "Gast")));
       const rc = el("td");
-      if (isAdmin() && id !== me && r !== "admin") {
+      if (isAdmin() && id !== me && (srvMode || r !== "admin")) {
         const sel = el("select"); sel.dataset.roleFor = id; sel.setAttribute("aria-label", L("Role for ", "Rolle für ") + nm(id));
+        if (srvMode) sel.append(new Option(ROLE.admin, "admin"));
         sel.append(new Option(ROLE.member, "member"), new Option(ROLE.readonly, "readonly")); sel.value = r;
         rc.append(sel);
       } else rc.append(roleChip(r));
-      const ac = el("td", "mono acc", accessLabel(access[id])); ac.hidden = !isAdmin();
+      const ac = el("td", "mono acc", accessLabel(access[id])); ac.hidden = !isAdmin() || srvMode;
       const m = memberDocs[id];
       const seen = el("td", "mono when", m && m.lastSeen ? stamp(m.lastSeen) : L("Not opened yet", "Noch nicht geöffnet"));
       const ch = el("td", "mono num", String(counts[id] || 0));
       const act = el("td", "act-cell");
-      if (isAdmin() && id !== me && r !== "admin") {
+      if (isAdmin() && id !== me && (srvMode || r !== "admin")) {
         const b = el("button", "btn btn-sm btn-danger" + (removeArmed === id ? " armed" : ""), removeArmed === id ? L("Remove for good", "Endgültig entfernen") : L("Remove", "Entfernen"));
         b.type = "button"; b.dataset.removeUser = id; act.append(b);
       }
@@ -1585,6 +1700,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
     if (c === "unsupported_type") return name + L(": this file type can't be stored. Allowed: images, PDF, video (MP4, WebM) and text files (TXT, CSV, JSON, Markdown, PS1, LOG).", ": Dieser Dateityp kann nicht gespeichert werden. Erlaubt: Bilder, PDF, Video (MP4, WebM) und Textdateien (TXT, CSV, JSON, Markdown, PS1, LOG).");
     if (c === "too_large") return name + L(" is larger than 20 MB.", " ist größer als 20 MB.");
     if (c === "too_large_local") return name + L(" is larger than 2 MB, the limit for the local test copy.", " ist größer als 2 MB, die Grenze der lokalen Testkopie.");
+    if (c === "infected") return name + L(" was rejected by the virus scanner.", " wurde vom Virenscanner abgelehnt.");
     if (c === "quota_or_state") return L("The tracker's file storage is full. Remove old attachments first.", "Der Dateispeicher des Trackers ist voll. Entfernen Sie zuerst alte Anhänge.");
     if (c === "rate_limited") return L("Too many uploads at once. Wait a moment and try again.", "Zu viele Uploads auf einmal. Warten Sie kurz und versuchen Sie es erneut.");
     return name + L(" was not uploaded. Try again.", " wurde nicht hochgeladen. Versuchen Sie es erneut.");
@@ -1940,6 +2056,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
       defStatus: s(d.defStatus, 20), defSort: s(d.defSort, 20),
       hideLog: d.hideLog === true, hideUsers: d.hideUsers === true,
       lang: d.lang === "de" || d.lang === "en" ? d.lang : "",
+      noReminders: d.noReminders === true,
     };
     prefs = { last: s(p.last, 60), cards, display };
     prefCat = prefs.last === "__all" ? "" : prefs.last;
@@ -2017,7 +2134,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
   $("gearBtn").addEventListener("click", () => openSettings());
   $("setClose").addEventListener("click", () => $("setDlg").close());
   document.querySelectorAll("#setDlg .tab").forEach((t) => t.addEventListener("click", () => { setTab = t.dataset.tab; cfgArmed = null; renderSettings(); }));
-  ["setTheme", "setDefSort", "setDefStatus", "setShowLog", "setShowUsers"].forEach((id) => $(id).addEventListener("change", saveDisplay));
+  ["setTheme", "setDefSort", "setDefStatus", "setShowLog", "setShowUsers", "setRemind"].forEach((id) => $(id).addEventListener("change", saveDisplay));
   ["catList2", "compList"].forEach((id) => {
     const list = $(id);
     list.addEventListener("change", (e) => { const i = e.target; if (i.dataset.kind) renameCfg(i.dataset.kind, i.dataset.key, i.value); });
@@ -2027,6 +2144,15 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
       const rm = e.target.closest("[data-remove]"); if (rm) removeCfg(rm.dataset.remove, rm.dataset.key);
     });
   });
+  $("cardList").addEventListener("change", (e) => { const id = e.target.dataset.cardTitle; if (id) renameCard(id, e.target.value); });
+  $("cardList").addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.dataset.cardTitle) { e.preventDefault(); e.target.blur(); } });
+  $("cardList").addEventListener("click", (e) => {
+    const mv = e.target.closest("[data-card-move]"); if (mv) { moveCard(mv.dataset.key, +mv.dataset.cardMove); return; }
+    const rm = e.target.closest("[data-card-remove]"); if (rm) { removeCard(rm.dataset.cardRemove); return; }
+    const ch = e.target.closest("[data-card-cat]"); if (ch && !ch.disabled) toggleCardCat(ch.dataset.cardCat, ch.dataset.cat);
+  });
+  $("addCardBtn").addEventListener("click", addCard);
+  $("newCard").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); addCard(); } });
   $("addCatBtn").addEventListener("click", () => addCfg("cat"));
   $("addCompBtn").addEventListener("click", () => addCfg("comp"));
   $("newCat").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); addCfg("cat"); } });
@@ -2038,7 +2164,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
   // ---------- storage ----------
   function useLocal() {
     const K = "trackerapp.local";
-    let st = { items: {}, log: [], cats: {}, companies: null };
+    let st = { items: {}, log: [], cats: {}, companies: null, cards: null };
     try { st = Object.assign(st, JSON.parse(localStorage.getItem(K) || "{}")); } catch (_) {}
     if (!st.cats || typeof st.cats !== "object") st.cats = {};
     const flush = () => { try { localStorage.setItem(K, JSON.stringify(st)); } catch (_) {} };
@@ -2047,12 +2173,14 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
       logs = st.log.map((d, n) => cleanLog("l" + n, d)).sort((a, b) => b.at - a.at);
       setCatDocs(Object.entries(st.cats).map(([id, d]) => ({ id, ...d })));
       setCompanies(st.companies);
+      setCards(st.cards);
       render();
     };
     cfgStore = {
       async saveCategory(id, d) { st.cats[id] = d; flush(); sync(); },
       async deleteCategory(id) { delete st.cats[id]; flush(); sync(); },
       async saveCompanies(list) { st.companies = list; flush(); sync(); },
+      async saveCards(list) { st.cards = list; flush(); sync(); },
     };
     // Local test sign-in: who you are while testing roles before publishing
     try { const u = localStorage.getItem("trackerapp.localUser"); if (u !== null) localUser = ["admin", "member", "readonly", ""].includes(u) ? u : "admin"; } catch (_) {}
@@ -2067,7 +2195,82 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
     sync();
   }
 
+  // ---------- own server (Docker install): REST API, live events, Keycloak sign-in ----------
+  async function api(method, path, body) {
+    const isForm = typeof FormData !== "undefined" && body instanceof FormData;
+    const headers = { "X-TrackerApp": "1" };
+    if (body !== undefined && !isForm) headers["Content-Type"] = "application/json";
+    const r = await fetch(path, { method, credentials: "same-origin", headers, body: body === undefined ? undefined : isForm ? body : JSON.stringify(body) });
+    if (r.status === 401) { location.href = "/auth/login?next=" + encodeURIComponent(location.pathname + location.search); throw { code: "signed_out" }; }
+    const data = r.status === 204 ? null : await r.json().catch(() => null);
+    if (!r.ok) throw { code: (data && data.code) || "http_" + r.status, message: (data && data.message) || "" };
+    return data;
+  }
+  async function useServer() {
+    let sess;
+    try { sess = await api("GET", "/api/session"); }
+    catch (err) { if (!err || err.code !== "signed_out") setSync("Can't reach the server", "Server nicht erreichbar", "warn"); return; }
+    dbMode = true; srvMode = true; srvSession = sess; me = sess.user.id; srvRole = sess.user.role;
+    names[me] = sess.user.name || sess.user.username; profileCache[me] = { name: names[me] };
+    assetsApi = { upload: async (file) => { const fd = new FormData(); fd.append("file", file, file.name || "file"); return api("POST", "/api/files", fd); } };
+    assetsP = Promise.resolve(assetsApi);
+    const applyUsers = (list) => {
+      roleDocs = {}; memberDocs = {};
+      list.forEach((u) => {
+        names[u.id] = u.name || u.username || ""; profileCache[u.id] = { name: names[u.id] };
+        roleDocs[u.id] = { role: u.role }; memberDocs[u.id] = { firstSeen: u.firstSeen, lastSeen: u.lastSeen, editor: u.role === "admin" };
+      });
+      if (roleDocs[me]) srvRole = roleDocs[me].role;
+      applyRole();
+    };
+    store = {
+      saveItem: (id, d) => api("PUT", "/api/items/" + encodeURIComponent(id), d),
+      removeItem: (id) => api("DELETE", "/api/items/" + encodeURIComponent(id)),
+      addLog: async () => {},   // the server writes the change log itself
+      removeLogs: (ids) => api("POST", "/api/log/delete", { ids }),
+    };
+    cfgStore = {
+      saveCategory: (id, d) => api("PUT", "/api/categories/" + encodeURIComponent(id), d),
+      deleteCategory: (id) => api("DELETE", "/api/categories/" + encodeURIComponent(id)),
+      saveCompanies: (list) => api("PUT", "/api/settings/companies", { list }),
+      saveCards: (list) => api("PUT", "/api/settings/cards", { list }),
+    };
+    usersStore = {
+      setRole: (id, r) => api("PUT", "/api/users/" + encodeURIComponent(id) + "/role", { role: r }),
+      removeUser: (id) => api("DELETE", "/api/users/" + encodeURIComponent(id)),
+    };
+    prefDoc = { set: (body) => api("PUT", "/api/prefs", body) };
+    const live = () => setSync(canWrite ? "Server · live" : "Server · view only", canWrite ? "Server · live" : "Server · nur lesen", "live");
+    let first = true;
+    const load = async (only) => {
+      const st = await api("GET", "/api/state" + (only ? "?only=" + encodeURIComponent(only) : ""));
+      if (st.users) applyUsers(st.users);
+      if (st.items) items = st.items.map((d) => cleanItem(d.id, d));
+      if (st.log) logs = st.log.map((d) => cleanLog(d.id, d));
+      if (st.categories) setCatDocs(st.categories);
+      if ("companies" in st) setCompanies(st.companies);
+      if ("cards" in st) setCards(st.cards);
+      if (first && st.prefs && !prefsTouched) loadPrefs(st.prefs);
+      first = false;
+      render(); renderSettings();
+      if ($("dlg").open && editingId) renderHistory(editingId);
+    };
+    try { await load(""); live(); } catch (_) { setSync("Can't reach the server", "Server nicht erreichbar", "warn"); }
+    let retry = 1000;
+    const connect = () => {
+      const es = new EventSource("/api/events");
+      es.addEventListener("change", (e) => { let t = ""; try { t = JSON.parse(e.data).topic || ""; } catch (_) {} load(t).catch(() => {}); });
+      es.onopen = () => { if (retry > 1000) load("").catch(() => {}); retry = 1000; live(); };
+      es.onerror = () => {
+        es.close(); setSync("Reconnecting", "Verbinde neu", "warn");
+        setTimeout(connect, retry); retry = Math.min(retry * 2, 30000);
+      };
+    };
+    connect();
+  }
+
   async function init() {
+    if (document.querySelector('meta[name="trackerapp-server"]')) { await useServer(); return; }
     const db = window.claude && window.claude.use ? await window.claude.use("db") : null;
     if (!db) { useLocal(); return; }
     dbMode = true;
@@ -2133,12 +2336,17 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
     };
     const fail = (err) => { clearTimeout(timer); if (err && err.code === "revoked") setSync("Access changed", "Zugriff geändert", "warn"); else setSync("Live updates stopped · reload to reconnect", "Live-Updates gestoppt · neu laden", "warn"); };
     itemsCol.onSnapshot((snap) => { items = snap.docs.filter((d) => d.exists).map((d) => cleanItem(d.id, d.data() || {})); settle(snap); render(); }, fail);
-    const catsCol = db.collection("categories"), compDoc = db.doc("settings/companies");
+    const catsCol = db.collection("categories"), compDoc = db.doc("settings/companies"), cardsDoc = db.doc("settings/cards");
     cfgStore = {
       saveCategory: (id, d) => catsCol.doc(id).set(d),
       deleteCategory: (id) => catsCol.doc(id).delete(),
       saveCompanies: (list) => compDoc.set({ list, updatedAt: Date.now(), updatedBy: me || "" }),
+      saveCards: (list) => cardsDoc.set({ list, updatedAt: Date.now(), updatedBy: me || "" }),
     };
+    cardsDoc.onSnapshot((snap) => {
+      setCards(snap.exists ? (snap.data() || {}).list : null);
+      render(); renderSettings();
+    }, () => {});
     catsCol.onSnapshot((snap) => {
       setCatDocs(snap.docs.filter((d) => d.exists).map((d) => ({ id: d.id, ...(d.data() || {}) })));
       render(); renderSettings();

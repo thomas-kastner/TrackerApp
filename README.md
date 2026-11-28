@@ -4,33 +4,42 @@ A task and follow-up tracker in the smarterSec platform style, built as a single
 
 ## What it does
 
-- **Overview** cards for all items and each category (open, in progress, overdue, done, completion).
-- **Items** table with search and filters for status, category, company and sort. Each card remembers its own filters.
+- **Overview** cards: All items plus freely defined cards, each showing one or more categories.
+- **Items** table with search and filters for status, card or category, company and sort. Each card remembers its own filters.
+- **Due**: open end, one date (optional time) or a repeat rule (every N days / weeks on chosen weekdays / months / years, on a day or the nth weekday, with time, start and end).
+- **Notes** with formatting, lists, screenshots and attachments.
 - **Change log** of every create, edit, status change and delete, with a date-range delete for Admins.
-- **Users** with the roles Admin, Member and Read-only.
+- **Users** with the roles Admin, Member and Read-only. English and German.
 
 ## Where it runs
 
-| Where | Data | Users and roles |
+| Where | Data | Sign-in and roles |
 |---|---|---|
-| Published on claude.ai | Shared database of the artifact, live for everyone with access | Yes |
-| Opened from this folder in a browser | This browser only ("Saved in this browser only") | No, everything allowed |
+| Own server (Docker) | PostgreSQL | Keycloak (user/password, optional MFA), roles in the tracker |
+| Published on claude.ai | Shared database of the artifact | Claude account, Share menu |
+| Opened from this folder in a browser | This browser only | Local test sign-in, protects nothing |
 
-Open it locally for testing:
+## Own server
+
+```sh
+cp .env.example .env    # fill in
+docker compose up -d --build
+```
+
+Installation, users and MFA, backup, updates and security: [docs/BETRIEB.md](docs/BETRIEB.md) (German).
+
+| Path | Contents |
+|---|---|
+| `trackerapp.html` | The page (same file for all three ways of running) |
+| `server/` | Node.js backend: REST API, Keycloak sign-in, live updates, files, reminders, import |
+| `server/migrations/` | PostgreSQL schema |
+| `docker-compose.yml`, `Caddyfile` | Caddy, app, PostgreSQL, Keycloak, backup, optional ClamAV and Uptime Kuma |
+| `keycloak/import/` | Realm `trackerapp` (client, password policy, brute-force protection, TOTP) |
+| `backup/backup.sh` | Nightly database and file backup |
+| `.github/workflows/docker.yml` | Builds `ghcr.io/<owner>/trackerapp` |
+
+## Local test of the page alone
 
 ```powershell
 Start-Process .\trackerapp.html
 ```
-
-The live version is published from this file to claude.ai only when a change set is ready.
-
-## Data model (claude.ai database)
-
-| Collection | Contents |
-|---|---|
-| `items` | Item subject, status, priority, company, category, due date, notes, timestamps |
-| `log` | Change log entries: time, who, item, field changes |
-| `categories` | Defined categories and their order (write: Admins only) |
-| `roles` | Role per user (write: Admins only) |
-| `members` | Who opened the tracker and when (each person writes their own) |
-| `data/users/<id>/prefs` | Each person's remembered filters (private) |

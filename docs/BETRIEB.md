@@ -1,0 +1,123 @@
+# TrackerApp auf eigenem Server – Installation und Betrieb
+
+## Aufbau
+
+```
+Browser ──HTTPS──> Caddy ──> app (Node.js, Port 3000) ──> PostgreSQL (Datenbank "trackerapp")
+                     └─────> Keycloak (/kc)  ─────────────> PostgreSQL (Datenbank "keycloak")
+```
+
+| Dienst | Aufgabe |
+|---|---|
+| `caddy` | Reverse Proxy, holt und erneuert das HTTPS-Zertifikat selbst, sperrt die Keycloak-Administration nach außen |
+| `app` | Liefert die Seite aus, REST-API, Live-Updates, Dateiablage, Erinnerungs-Mails |
+| `keycloak` | Anmeldung mit Benutzer/Passwort, optional MFA per Authenticator-App (TOTP), Passwort vergessen |
+| `db` | PostgreSQL 17 mit zwei Datenbanken: `trackerapp` und `keycloak` |
+| `backup` | Täglicher Dump beider Datenbanken plus Archiv der Anhänge nach `./backups` |
+| `clamav` (optional) | Virenscan aller Uploads |
+| `uptime-kuma` (optional) | Erreichbarkeits-Monitor |
+
+Die Seite ist dieselbe `trackerapp.html` wie in claude.ai. Auf dem Server schaltet sie automatisch in den Server-Modus.
+
+## Voraussetzungen
+
+- Linux-VM (Ubuntu 24.04 LTS oder Debian 12), 2 vCPU, 4 GB RAM, 20 GB Platte (mit ClamAV: 6 GB RAM)
+- Docker Engine mit Compose-Plugin
+- DNS-Eintrag, z. B. `tracker.example.com`, der auf die VM zeigt; Ports 80 und 443 offen
+- Optional: SMTP-Zugang für „Passwort vergessen“ und Erinnerungen
+
+## Installation
+
+```sh
+git clone https://github.com/thomas-kastner/TrackerApp.git && cd TrackerApp
+cp .env.example .env
+# .env ausfüllen: SITE_ADDRESS, PUBLIC_URL und alle Passwörter (z. B. je: openssl rand -hex 24)
+# BOOTSTRAP_ADMIN = Keycloak-Benutzername der ersten Admin-Person
+docker compose up -d --build
+docker compose ps        # alle Dienste "healthy"
+```
+
+Der erste Start dauert 1–2 Minuten: Keycloak legt das Realm `trackerapp` an, die App ihre Tabellen.
+
+## Benutzer anlegen
+
+1. Keycloak-Administration öffnen: `https://<host>/kc/admin/` (nur aus den Netzen in `ADMIN_ALLOW`, Standard: private Netze; sonst per SSH-Tunnel). Anmeldung mit `KEYCLOAK_ADMIN` / `KEYCLOAK_ADMIN_PASSWORD`.
+2. Realm **trackerapp** wählen → **Users** → **Add user**: Benutzername, Name, E-Mail → **Credentials** → Passwort setzen (Haken bei „Temporary“, dann muss die Person es bei der ersten Anmeldung ändern).
+3. Die Person meldet sich unter `https://<host>/` an und erscheint danach in der TrackerApp im Bereich **Benutzer**.
+4. Rollen vergeben Admins in der TrackerApp: **Admin**, **Mitglied**, **Nur lesen**. Neue Personen bekommen `DEFAULT_ROLE` (Standard: Mitglied). Die Person aus `BOOTSTRAP_ADMIN` wird bei ihrer ersten Anmeldung Admin.
+5. **Entfernen** in der TrackerApp sperrt den Zugang sofort (laufende Sitzungen enden). Das Konto in Keycloak bleibt bestehen und kann dort zusätzlich deaktiviert werden.
+
+Selbstregistrierung ist aus. Passwortregel: mindestens 12 Zeichen, nicht der Benutzername oder die E-Mail, keine der letzten 3. Nach 5 Fehlversuchen wird das Konto zeitweise gesperrt.
+
+## MFA (Authenticator-App)
+
+- **Freiwillig:** Jede Person richtet sie selbst ein: Kontomenü oben rechts → **Passwort und Zwei-Faktor-Anmeldung (MFA)** → **Authenticator-Anwendung einrichten** (Microsoft Authenticator, Google Authenticator, FreeOTP).
+- **Für einzelne Personen vorschreiben:** Keycloak → Users → Person → **Required user actions** → **Configure OTP**.
+- **Für alle vorschreiben:** Keycloak → Authentication → Required actions → **Configure OTP** als „Default Action“ einschalten.
+
+## Kacheln und Kategorien
+
+Kategorien ordnen die Einträge (Einstellungen → **Kategorien**). Kacheln sind davon getrennt (Einstellungen → **Kacheln**): Jede Kachel hat einen eigenen Titel, eine Position und zeigt die Einträge der angehakten Kategorien. Eine Kategorie kann auf mehreren Kacheln oder auf keiner liegen. Solange keine Kacheln eingerichtet sind, hat jede Kategorie automatisch ihre eigene.
+
+## Daten aus claude.ai übernehmen
+
+1. In der claude.ai-Version: Einstellungen → Export → **JSON herunterladen**.
+2. Datei auf den Server nach `./import/` kopieren.
+3. `docker compose exec app node src/import.js /import/trackerapp-backup-JJJJ-MM-TT.json`
+   (mit `--replace` werden vorhandene Einträge, Protokoll, Kategorien und Kacheln vorher geleert)
+
+Anhänge und eingefügte Screenshots sind nicht Teil des Exports; das Skript meldet, wie viele fehlen. Personen im übernommenen Änderungsprotokoll erscheinen als „Jemand“, weil ihre claude.ai-Konten auf dem Server nicht existieren.
+
+## Backup und Wiederherstellung
+
+Täglich um `BACKUP_HOUR` Uhr nach `./backups` (aufbewahrt `BACKUP_KEEP_DAYS` Tage):
+`trackerapp_<zeit>.dump`, `keycloak_<zeit>.dump`, `files_<zeit>.tar.gz`. Den Ordner `./backups` zusätzlich außerhalb der VM sichern.
+
+Sofort sichern: `docker compose exec backup /bin/sh /backup.sh now`
+
+Wiederherstellen (Beispiel):
+
+```sh
+docker compose stop app keycloak
+docker compose exec -T db pg_restore -U trackerapp -d trackerapp --clean --if-exists < backups/trackerapp_<zeit>.dump
+docker compose exec -T db pg_restore -U trackerapp -d keycloak --clean --if-exists < backups/keycloak_<zeit>.dump
+docker compose run --rm -v "$PWD/backups:/b" --entrypoint sh app -c "cd /data && tar -xzf /b/files_<zeit>.tar.gz"
+docker compose start keycloak app
+```
+
+Die Wiederherstellung einmal auf einer Test-VM ausprobieren.
+
+## Updates
+
+```sh
+git pull
+docker compose up -d --build      # Datenbank-Migrationen laufen beim Start automatisch
+docker compose pull db keycloak caddy && docker compose up -d   # Basis-Images aktualisieren
+```
+
+Mit GitHub Actions baut jeder Push auf `main` und jedes Tag `v*` ein Image `ghcr.io/thomas-kastner/trackerapp`. Statt zu bauen, kann der Server dieses Image nutzen: `TRACKERAPP_IMAGE=ghcr.io/thomas-kastner/trackerapp`, `TRACKERAPP_VERSION=1.0.0`, dann `docker compose pull app && docker compose up -d app`.
+
+## Optionale Dienste
+
+- **Virenscan:** in `.env` `CLAMAV_HOST=clamav`, dann `docker compose --profile clamav up -d`. Uploads mit Fund werden abgelehnt.
+- **Erinnerungs-Mails:** `SMTP_*` in `.env` setzen. Erinnert wird die Person, die den Eintrag angelegt hat: mit Uhrzeit `REMINDER_LEAD_MINUTES` vorher, ohne Uhrzeit morgens um 8 Uhr am Fälligkeitstag. Abschaltbar je Person unter Einstellungen → Meine Anzeige.
+- **Monitoring:** `docker compose --profile monitoring up -d`, Uptime Kuma per SSH-Tunnel auf `127.0.0.1:3001`; Monitor auf `https://<host>/healthz`.
+
+## Sicherheit
+
+- Anmeldung nur über Keycloak; die App sieht keine Passwörter. Sitzungen liegen auf dem Server (Cookie HttpOnly, SameSite, über HTTPS mit `Secure`), Ablauf nach `SESSION_HOURS` bzw. `SESSION_IDLE_MINUTES` Inaktivität.
+- Alle Rechte werden auf dem Server geprüft (Mitglied: anlegen/bearbeiten; Admin: löschen, Kategorien, Kacheln, Firmen, Benutzer, Protokoll löschen). Es bleibt immer mindestens ein Admin.
+- Änderungen nur mit Kopfzeile `X-TrackerApp` und passender Herkunft (Schutz gegen CSRF); Rate Limits auf API und Anmeldung.
+- Notizen werden auf dem Server bereinigt (nur Formatierung, eigene Bilder, https-Links). Content-Security-Policy ohne fremde Skripte; Schriften kommen vom eigenen Server (keine Anfragen an Google).
+- Uploads: nur erlaubte Typen, Prüfung der Dateisignatur, Größenlimit, optional Virenscan; Auslieferung nur an angemeldete Personen, ohne Skriptausführung.
+- Das Änderungsprotokoll schreibt der Server selbst (wer, wann, was).
+
+## Datenschutz (DSGVO)
+
+- Personenbezogen gespeichert: Name, Benutzername, E-Mail, Rolle, letzte Nutzung, Änderungsprotokoll.
+- Aufbewahrung des Protokolls: `LOG_RETENTION_DAYS` (0 = unbegrenzt) und die Löschfunktion nach Zeitraum im Protokoll.
+- Ins Verarbeitungsverzeichnis aufnehmen; Hosting-Standort und Zugriff auf Backups festlegen.
+
+## Lokal testen (Windows mit Docker Desktop)
+
+In `.env`: `SITE_ADDRESS=:80`, `PUBLIC_URL=http://localhost:8088`, `HTTP_PORT=8088`, dann `docker compose up -d --build` und `http://localhost:8088` öffnen.

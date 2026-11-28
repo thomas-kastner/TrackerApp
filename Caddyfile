@@ -1,0 +1,36 @@
+# Reverse proxy. With SITE_ADDRESS set to a host name (tracker.example.com) Caddy fetches and renews
+# the HTTPS certificate on its own. For a local test SITE_ADDRESS is ":80" (plain HTTP).
+{$SITE_ADDRESS::80} {
+	encode zstd gzip
+
+	header {
+		-Server
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		X-Content-Type-Options "nosniff"
+	}
+
+	# Keycloak administration only from the networks in ADMIN_ALLOW (default: private networks)
+	@kcadmin path /kc/admin* /kc/realms/master*
+	handle @kcadmin {
+		@outside not remote_ip {$ADMIN_ALLOW:private_ranges}
+		respond @outside "Forbidden" 403
+		reverse_proxy keycloak:8080
+	}
+
+	# Keycloak sign-in pages and account console (password, MFA)
+	handle /kc/* {
+		reverse_proxy keycloak:8080
+	}
+
+	# Live updates: no buffering
+	handle /api/events {
+		reverse_proxy app:3000 {
+			flush_interval -1
+		}
+	}
+
+	handle {
+		reverse_proxy app:3000
+	}
+}

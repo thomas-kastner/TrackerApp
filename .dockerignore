@@ -1,0 +1,5 @@
+.git
+.env
+backups
+import
+**/node_modules
