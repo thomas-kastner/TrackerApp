@@ -66,7 +66,7 @@ Kategorien ordnen die Einträge (Einstellungen → **Kategorien**). Kacheln sind
 3. `docker compose exec app node src/import.js /import/trackerapp-backup-JJJJ-MM-TT.json`
    (mit `--replace` werden vorhandene Einträge, Protokoll, Kategorien und Kacheln vorher geleert)
 
-Anhänge und eingefügte Screenshots sind nicht Teil des Exports; das Skript meldet, wie viele fehlen. Personen im übernommenen Änderungsprotokoll erscheinen als „Jemand“, weil ihre claude.ai-Konten auf dem Server nicht existieren.
+Der JSON-Export der Seite enthält keine Dateien. Mit Anhängen und Screenshots übernehmen: eine Exportdatei mit Liste `"files": [{"id", "file", "type", "size", "sha256"}]` und den Dateien daneben (z. B. `import/claude-export/trackerapp-export-claude.json` plus `import/claude-export/files/<id>.<endung>`). Die Dateien behalten ihre ID, Anhänge und Screenshots in Notizen funktionieren also weiter; Dateien, die kein Eintrag nutzt, werden übersprungen. Das Skript meldet, was fehlt. Personen im übernommenen Änderungsprotokoll erscheinen als „Jemand“, weil ihre claude.ai-Konten auf dem Server nicht existieren.
 
 ## Backup und Wiederherstellung
 

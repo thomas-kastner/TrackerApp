@@ -3,9 +3,11 @@
 //   docker compose exec app node src/import.js /import/trackerapp-backup-YYYY-MM-DD.json [--replace]
 //
 // Without --replace, records that already exist (same id) are kept and only new ones are added.
-// Attachment files are not part of the export: attachments and screenshots whose file is not on
-// this server are left out of the items, and the counts are reported.
+// The page's own export holds no files. An export that lists "files" (see docs/BETRIEB.md) brings
+// them along; attachments whose file is neither listed nor on this server are left out, and counted.
+import crypto from "node:crypto";
 import fs from "node:fs/promises";
+import path from "node:path";
 import { q, tx, pool, migrate } from "./db.js";
 import { cleanNotesHtml } from "./sanitize.js";
 import { cleanRep, DATE_RE, TIME_RE } from "./schedule.js";
@@ -21,8 +23,32 @@ const ts = (ms) => new Date(+ms > 0 ? +ms : Date.now());
 
 await migrate(new URL("../migrations", import.meta.url).pathname);
 const data = JSON.parse(await fs.readFile(file, "utf8"));
+const stats = { items: 0, log: 0, categories: 0, companies: 0, cards: 0, files: 0, unusedFiles: 0, droppedAttachments: 0, missingImages: 0 };
+
+// Files exported next to the JSON ("files": [{id, file, type, size, sha256}]) keep their id,
+// so attachments and screenshots in the notes keep working. Files no item uses are skipped.
+if (Array.isArray(data.files) && data.files.length) {
+  const used = new Set();
+  for (const it of Array.isArray(data.items) ? data.items : []) {
+    for (const a of Array.isArray(it.attachments) ? it.attachments : []) used.add(str(a && a.id, 32));
+    for (const m of String(it.notesHtml || "").matchAll(/data-asset="([a-f0-9]{32})"/g)) used.add(m[1]);
+  }
+  const names = new Map();
+  for (const it of Array.isArray(data.items) ? data.items : []) for (const a of Array.isArray(it.attachments) ? it.attachments : []) names.set(a.id, str(a.name, 200));
+  const baseDir = path.dirname(path.resolve(file)), filesDir = process.env.FILES_DIR || "/data/files";
+  for (const f of data.files) {
+    const id = str(f && f.id, 32);
+    if (!/^[a-f0-9]{32}$/.test(id) || typeof f.file !== "string" || f.file.includes("..")) continue;
+    if (!used.has(id)) { stats.unusedFiles++; continue; }
+    const buf = await fs.readFile(path.join(baseDir, f.file));
+    if (f.sha256 && crypto.createHash("sha256").update(buf).digest("hex") !== f.sha256) throw new Error(`Checksum mismatch for ${f.file}`);
+    await fs.writeFile(path.join(filesDir, id), buf, { mode: 0o640 });
+    const r = await q("insert into files (id, name, mime, size) values ($1, $2, $3, $4) on conflict do nothing",
+      [id, names.get(id) || path.basename(f.file), str(f.type, 100) || "application/octet-stream", buf.length]);
+    stats.files += r.rowCount;
+  }
+}
 const known = new Set((await q("select id from files")).rows.map((r) => r.id));
-const stats = { items: 0, log: 0, categories: 0, companies: 0, cards: 0, droppedAttachments: 0, missingImages: 0 };
 
 await tx(async (c) => {
   if (replace) {
