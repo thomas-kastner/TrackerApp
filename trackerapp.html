@@ -977,7 +977,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
     return c;
   }
   function renderCards() {
-    const tiles = [card(L("All items", "Alle Einträge"), L("Every task and follow-up in this tracker", "Alle Aufgaben und Nachverfolgungen in diesem Tracker"), statsFor(items), (f) => jump("", f), "")];
+    const tiles = [card(L("All items", "Alle Einträge"), "", statsFor(items), (f) => jump("", f), "")];
     // Cards follow "All items" in their set order; each shows the items of the categories assigned to it
     const list = cards();
     list.forEach((cd) => {
