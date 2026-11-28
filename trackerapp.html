@@ -959,7 +959,8 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
     const chip = st.late ? el("span", "chip attn", st.late + L(" overdue", " überfällig")) : st.total && st.open + st.backlog + st.started + st.doing === 0 ? el("span", "chip ok", STATUS.done) : el("span", "chip ok", "OK");
     if (!st.total) { chip.className = "chip idle"; chip.textContent = L("Empty", "Leer"); }
     h.append(chip);
-    c.append(h, el("p", "desc", desc));
+    c.append(h);
+    if (desc) c.append(el("p", "desc", desc));
     const dl = el("dl", "kv");
     const row = (k, v, bad) => { dl.append(el("dt", null, k)); const dd = el("dd", bad ? "bad" : null, String(v)); dl.append(dd); };
     row(STATUS.open, st.open); row(STATUS.backlog, st.backlog); row(STATUS.started, st.started); row(STATUS.doing, st.doing); row(L("Overdue", "Überfällig"), st.late, st.late > 0);    c.append(dl);
@@ -981,7 +982,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
     const list = cards();
     list.forEach((cd) => {
       const names = cardCatNames(cd);
-      const desc = names.length ? L("Items in ", "Einträge in ") + names.join(", ") : L("No categories assigned yet", "Noch keine Kategorien zugeordnet");
+      const desc = names.length ? "" : L("No categories assigned yet", "Noch keine Kategorien zugeordnet");
       tiles.push(card(cd.title, desc, statsFor(items.filter((i) => names.includes(i.category))), (f) => jump("card:" + cd.id, f), ""));
     });
     const none = items.filter((i) => !i.category);
