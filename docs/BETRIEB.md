@@ -59,6 +59,10 @@ Selbstregistrierung ist aus. Passwortregel: mindestens 12 Zeichen, nicht der Ben
 
 Kategorien ordnen die Einträge (Einstellungen → **Kategorien**). Kacheln sind davon getrennt (Einstellungen → **Kacheln**): Jede Kachel hat einen eigenen Titel, eine Position und zeigt die Einträge der angehakten Kategorien. Eine Kategorie kann auf mehreren Kacheln oder auf keiner liegen. Solange keine Kacheln eingerichtet sind, hat jede Kategorie automatisch ihre eigene.
 
+## Eintragsnummern
+
+Jeder Eintrag hat eine eindeutige 5-stellige Nummer (10001–99999). Der Server vergibt sie beim Anlegen: immer die kleinste freie Nummer, Lücken durch gelöschte Einträge werden also zuerst wieder belegt. Beim Update auf diese Version werden vorhandene Einträge einmalig in der Reihenfolge ihres Anlegens durchnummeriert. Beim Import bleibt eine Nummer aus der Exportdatei erhalten, wenn sie noch frei ist; sonst bekommt der Eintrag die nächste freie.
+
 ## Daten aus claude.ai übernehmen
 
 1. In der claude.ai-Version: Einstellungen → Export → **JSON herunterladen**.

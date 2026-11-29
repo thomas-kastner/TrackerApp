@@ -51,6 +51,7 @@ if (Array.isArray(data.files) && data.files.length) {
 const known = new Set((await q("select id from files")).rows.map((r) => r.id));
 
 await tx(async (c) => {
+  await c.query("select pg_advisory_xact_lock(727275)");   // same lock as new items, so numbers stay unique
   if (replace) {
     await c.query("delete from change_log"); await c.query("delete from items"); await c.query("delete from categories");
     await c.query("delete from settings where key in ('companies', 'cards')");
@@ -72,20 +73,33 @@ await tx(async (c) => {
     await c.query(`insert into settings (key, value) values ('cards', $1) on conflict (key) do ${replace ? "update set value = excluded.value" : "nothing"}`, [JSON.stringify({ list })]);
     stats.cards = list.length;
   }
-  for (const it of Array.isArray(data.items) ? data.items : []) {
-    const id = str(it.id, 80);
-    if (!/^[A-Za-z0-9_-]{1,80}$/.test(id)) continue;
+  // Item numbers: a free number from the export is kept, the others get the lowest free ones in creation order
+  const have = new Set((await c.query("select id from items")).rows.map((r) => r.id));
+  const usedNums = new Set((await c.query("select num from items")).rows.map((r) => r.num));
+  const incoming = (Array.isArray(data.items) ? data.items : []).filter((it) => /^[A-Za-z0-9_-]{1,80}$/.test(str(it.id, 80)) && !have.has(it.id));
+  const nums = new Map();
+  for (const it of incoming) { const n = +it.num; if (Number.isInteger(n) && n >= 10001 && n <= 99999 && !usedNums.has(n)) { nums.set(it.id, n); usedNums.add(n); } }
+  let free = 10001;
+  for (const it of [...incoming].sort((a, b) => (+a.createdAt || 0) - (+b.createdAt || 0))) {
+    if (nums.has(it.id)) continue;
+    while (usedNums.has(free)) free++;
+    if (free > 99999) throw new Error("All item numbers (10001-99999) are in use");
+    nums.set(it.id, free); usedNums.add(free);
+  }
+  stats.renumbered = incoming.filter((it) => nums.get(it.id) !== +it.num).length;
+  for (const it of incoming) {
+    const id = it.id;
     const atts = (Array.isArray(it.attachments) ? it.attachments : []).filter((a) => known.has(str(a && a.id, 32)));
     stats.droppedAttachments += (Array.isArray(it.attachments) ? it.attachments.length : 0) - atts.length;
     const html = cleanNotesHtml(it.notesHtml || "");
     stats.missingImages += [...html.matchAll(/data-asset="([a-f0-9]{32})"/g)].filter((m) => !known.has(m[1])).length;
     const rep = cleanRep(it.rep);
-    const r = await c.query(`insert into items (id, title, status, prio, company, category, due, due_time, rep, notes, notes_html, attachments, created_at, updated_at)
-                             values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) on conflict do nothing`, [
+    const r = await c.query(`insert into items (id, title, status, prio, company, category, due, due_time, rep, notes, notes_html, attachments, created_at, updated_at, num)
+                             values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) on conflict do nothing`, [
       id, str(it.title, 200).trim() || "(untitled)", STATUSES.includes(it.status) ? it.status : "open", PRIOS.includes(it.prio) ? it.prio : "med",
       str(it.company, 60), str(it.category, 60), !rep && DATE_RE.test(it.due || "") ? it.due : null, !rep && TIME_RE.test(it.dueTime || "") ? it.dueTime : "",
       rep ? JSON.stringify(rep) : null, str(it.notes, 20000), html,
-      JSON.stringify(atts.map((a) => ({ id: a.id, name: str(a.name, 200), size: +a.size || 0, type: str(a.type, 100) }))), ts(it.createdAt), ts(it.updatedAt),
+      JSON.stringify(atts.map((a) => ({ id: a.id, name: str(a.name, 200), size: +a.size || 0, type: str(a.type, 100) }))), ts(it.createdAt), ts(it.updatedAt), nums.get(id),
     ]);
     stats.items += r.rowCount;
   }

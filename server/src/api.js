@@ -20,7 +20,7 @@ const cleanText = (v, max) => str(v, max).replace(/[\u0000-\u0008\u000b\u000c\u0
 
 // ---------- shapes the page expects ----------
 export const itemOut = (r) => ({
-  id: r.id, title: r.title, status: r.status, prio: r.prio, company: r.company, category: r.category,
+  id: r.id, num: r.num, title: r.title, status: r.status, prio: r.prio, company: r.company, category: r.category,
   due: r.due || "", dueTime: r.due_time || "", rep: r.rep || null,
   notes: r.notes, notesHtml: r.notes_html, attachments: r.attachments || [],
   createdAt: new Date(r.created_at).getTime(), updatedAt: new Date(r.updated_at).getTime(), updatedBy: r.updated_by || "",
@@ -105,7 +105,7 @@ export async function apiRoutes(app) {
     const only = String(req.query.only || "");
     const want = (k) => !only || only === k;
     const out = {};
-    if (want("items")) out.items = (await q("select * from items order by created_at")).rows.map(itemOut);
+    if (want("items")) out.items = (await q("select * from items order by num")).rows.map(itemOut);
     if (want("log")) out.log = (await q("select * from change_log order by at desc, id desc limit 1000")).rows.map(logOut);
     if (want("config")) {
       out.categories = (await q("select * from categories order by sort, name")).rows.map(catOut);
@@ -135,8 +135,12 @@ export async function apiRoutes(app) {
         await c.query(`update items set title=$2, status=$3, prio=$4, company=$5, category=$6, due=$7, due_time=$8, rep=$9, notes=$10, notes_html=$11,
                          attachments=$12, updated_at=now(), updated_by=$13 where id=$1`, vals);
       } else {
-        await c.query(`insert into items (id, title, status, prio, company, category, due, due_time, rep, notes, notes_html, attachments, created_by, updated_by)
-                       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$13)`, vals);
+        // the number is the server's: the lowest free one, so gaps from deleted items are used first
+        await c.query("select pg_advisory_xact_lock(727275)");
+        const num = (await c.query("select next_item_num() as n")).rows[0].n;
+        if (!num) throw err(409, "numbers_full", "All item numbers (10001-99999) are in use");
+        await c.query(`insert into items (id, title, status, prio, company, category, due, due_time, rep, notes, notes_html, attachments, created_by, updated_by, num)
+                       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$13,$14)`, [...vals, num]);
       }
       const action = !prev ? "created" : changes.length === 1 && changes[0].field === "status" ? "status" : "updated";
       await c.query("insert into change_log (action, item_id, item_title, by_user, changes) values ($1, $2, $3, $4, $5)", [action, id, next.title, req.user.id, JSON.stringify(changes)]);

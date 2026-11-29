@@ -5,6 +5,7 @@ A task and follow-up tracker in the smarterSec platform style, built as a single
 ## What it does
 
 - **Overview** cards: All items plus freely defined cards, each showing one or more categories.
+- **Item numbers**: every item has a unique 5-digit number (10001–99999), shown in the table, the editor and the change log, and searchable. A new item takes the lowest free number, so numbers of deleted items are reused first.
 - **Items** table with search and filters for status, card or category, company and sort. Each card remembers its own filters.
 - **Due**: open end, one date (optional time) or a repeat rule (every N days / weeks on chosen weekdays / months / years, on a day or the nth weekday, with time, start and end).
 - **Notes** with formatting, lists, screenshots and attachments.

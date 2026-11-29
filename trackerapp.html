@@ -180,6 +180,7 @@ tbody tr.item { cursor: pointer; }
 tbody tr:last-child > * { border-bottom: 0; }
 td.t strong { font-weight: 600; color: var(--heading); display: block; overflow-wrap: anywhere; }
 td.t small { color: var(--muted); display: block; max-width: 48ch; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+td.num { color: var(--muted); white-space: nowrap; }
 tr.is-done td.t strong { color: var(--muted); font-weight: 400; text-decoration: line-through; }
 td.due { white-space: nowrap; }
 td.due.late { color: var(--bad-fg); }
@@ -433,11 +434,12 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
             <option value="new" data-de="Neueste zuerst">Newest first</option>
             <option value="upd" data-de="Zuletzt geändert">Recently changed</option>
             <option value="title" data-de="Nach Betreff">Sort by title</option>
+            <option value="num" data-de="Nach Nummer">Sort by number</option>
           </select>
         </div>
         <div class="scroll">
           <table>
-            <thead><tr><th>Status</th><th data-de="Eintrag">Item</th><th data-de="Priorität">Priority</th><th class="hide-sm" data-de="Firma">Company</th><th class="hide-sm" data-de="Kategorie">Category</th><th data-de="Fällig">Due</th><th><span class="sr" data-de="Aktionen">Actions</span></th></tr></thead>
+            <thead><tr><th data-de="Nr.">No.</th><th>Status</th><th data-de="Eintrag">Item</th><th data-de="Priorität">Priority</th><th class="hide-sm" data-de="Firma">Company</th><th class="hide-sm" data-de="Kategorie">Category</th><th data-de="Fällig">Due</th><th><span class="sr" data-de="Aktionen">Actions</span></th></tr></thead>
             <tbody id="rows"></tbody>
           </table>
         </div>
@@ -609,7 +611,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
         <div class="field"><label for="setTheme" data-de="Design">Theme</label>
           <select id="setTheme"><option value="system" data-de="Wie Claude">Same as Claude</option><option value="light" data-de="Hell">Light</option><option value="dark" data-de="Dunkel">Dark</option></select></div>
         <div class="field"><label for="setDefSort" data-de="Standard-Sortierung">Default sort</label>
-          <select id="setDefSort"><option value="due" data-de="Fälligkeit">Due date</option><option value="prio" data-de="Priorität">Priority</option><option value="new" data-de="Neueste zuerst">Newest first</option><option value="upd" data-de="Zuletzt geändert">Recently changed</option><option value="title" data-de="Betreff">Title</option></select></div>
+          <select id="setDefSort"><option value="due" data-de="Fälligkeit">Due date</option><option value="prio" data-de="Priorität">Priority</option><option value="new" data-de="Neueste zuerst">Newest first</option><option value="upd" data-de="Zuletzt geändert">Recently changed</option><option value="title" data-de="Betreff">Title</option><option value="num" data-de="Nummer">Number</option></select></div>
         <div class="field"><label for="setDefStatus" data-de="Standard-Statusfilter">Default status filter</label>
           <select id="setDefStatus"><option value="all" data-de="Alle Status">All statuses</option><option value="open" data-de="Neu">New</option><option value="backlog">Backlog</option><option value="started" data-de="Begonnen">Started</option><option value="doing" data-de="In Arbeit">In progress</option><option value="done" data-de="Erledigt">Done</option><option value="active" data-de="Nicht erledigt">Not done</option><option value="late" data-de="Überfällig">Overdue</option></select></div>
       </div>
@@ -902,8 +904,38 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
   const esc = (t) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   const notesHtmlOf = (it) => (it.notesHtml ? cleanHtml(it.notesHtml) : esc(it.notes || "").replace(/\n/g, "<br>"));
 
+  // Item numbers: unique, 5 digits; a new item takes the lowest free one, so gaps from deleted items are used first
+  const NUM_MIN = 10001, NUM_MAX = 99999;
+  const okNum = (n) => Number.isInteger(n) && n >= NUM_MIN && n <= NUM_MAX;
+  function freeNum(list) {
+    const used = new Set(list.map((i) => i.num));
+    for (let n = NUM_MIN; n <= NUM_MAX; n++) if (!used.has(n)) return n;
+    return 0;
+  }
+  const numText = (it) => (it && it.num ? String(it.num) : "-");
+  // Local and claude.ai storage: give items without a number (or sharing one) the lowest free numbers,
+  // oldest first. Everyone sorts the same way, so two open pages reach the same result.
+  let numbering = false;
+  async function fillNums() {
+    if (numbering || !canWrite || !store || srvMode) return;
+    const byAge = [...items].sort((a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : 1));
+    const seen = new Set(), todo = [];
+    byAge.forEach((i) => { if (i.num && !seen.has(i.num)) seen.add(i.num); else todo.push(i); });
+    if (!todo.length) return;
+    numbering = true;
+    try {
+      const kept = byAge.filter((i) => !todo.includes(i));
+      for (const it of todo) {
+        const num = freeNum(kept); if (!num) break;
+        const { id, ...rest } = it;
+        await store.saveItem(id, { ...rest, num });
+        kept.push({ ...it, num });
+      }
+    } catch (_) {} finally { numbering = false; }
+  }
   const cleanItem = (id, d) => ({
     id,
+    num: okNum(+d.num) ? +d.num : 0,
     title: s(d.title, 200) || "(untitled)",
     status: STATUS[d.status] ? d.status : "open",
     prio: PRIO[d.prio] ? d.prio : "med",
@@ -1016,7 +1048,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
       if (f === "late" && !isLate(i)) return false;
       if (catSet ? !catSet.has(i.category) : catSel.value && i.category !== catSel.value) return false;
       if ($("comp").value && i.company !== $("comp").value) return false;
-      if (q && !(i.title + " " + i.notes + " " + i.category + " " + i.company).toLowerCase().includes(q)) return false;
+      if (q && !((i.num || "") + " " + i.title + " " + i.notes + " " + i.category + " " + i.company).toLowerCase().includes(q)) return false;
       return true;
     });
     const sort = $("sort").value;
@@ -1027,12 +1059,13 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
       : sort === "new" ? b.createdAt - a.createdAt
       : sort === "upd" ? b.updatedAt - a.updatedAt
       : sort === "title" ? a.title.localeCompare(b.title)
+      : sort === "num" ? (a.num || Infinity) - (b.num || Infinity)
       : byDue(a, b) || PRIO_RANK[a.prio] - PRIO_RANK[b.prio]);
     $("itCount").textContent = L(list.length + " of " + items.length + " shown", list.length + " von " + items.length + " angezeigt");
 
     const tb = $("rows");
     if (!list.length) {
-      const td = el("td", "empty"); td.colSpan = 7;
+      const td = el("td", "empty"); td.colSpan = 8;
       td.append(el("strong", null, items.length ? L("No items match", "Keine passenden Einträge") : L("No items yet", "Noch keine Einträge")),
         el("span", null, items.length ? L("Change the status, category or search.", "Ändern Sie Status, Kategorie oder Suche.") : canWrite ? L("Add the first task or follow-up with New on an overview card.", "Legen Sie die erste Aufgabe mit „Neu“ auf einer Übersichtskachel an.") : L("Nothing has been added yet.", "Es wurde noch nichts angelegt.")));
       const tr = el("tr"); tr.append(td); tb.replaceChildren(tr); return;
@@ -1069,7 +1102,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
         b.type = "button"; b.dataset.delItem = it.id; b.setAttribute("aria-label", (armed ? L("Confirm delete of ", "Löschen bestätigen: ") : L("Delete ", "Löschen: ")) + it.title);
         act.append(b);
       }
-      tr.append(c0, t, pr, comp, cat, due, act);
+      tr.append(el("td", "num mono", numText(it)), c0, t, pr, comp, cat, due, act);
       return tr;
     }));
   }
@@ -1091,7 +1124,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
   function renderLog() {
     const titles = new Map();
     logs.forEach((l) => { if (l.itemId && !titles.has(l.itemId)) titles.set(l.itemId, l.itemTitle || L("(untitled)", "(ohne Titel)")); });
-    items.forEach((i) => titles.set(i.id, i.title));
+    items.forEach((i) => titles.set(i.id, (i.num ? i.num + " · " : "") + i.title));
     const sel = $("logItem"), cur = sel.value;
     const opts = [...titles.entries()].sort((a, b) => a[1].localeCompare(b[1]));
     sel.replaceChildren(new Option(L("All items", "Alle Einträge"), ""), ...opts.map(([id, t]) => new Option(t, id)));
@@ -1108,7 +1141,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
       tb.replaceChildren(...list.slice(0, logLimit).map((l) => {
         const tr = el("tr");
         const it = el("td"); const live = items.find((i) => i.id === l.itemId);
-        if (live) { const b = el("button", "link", live.title); b.type = "button"; b.addEventListener("click", () => openEditor(live.id)); it.append(b); }
+        if (live) { const b = el("button", "link", (live.num ? live.num + " · " : "") + live.title); b.type = "button"; b.addEventListener("click", () => openEditor(live.id)); it.append(b); }
         else it.append(el("span", null, l.itemTitle || L("(untitled)", "(ohne Titel)")));
         const ch = el("td"); ch.append(describe(l));
         tr.append(el("td", "when mono", stamp(l.at)), el("td", "who", whoName(l.by)), it, ch);
@@ -1514,8 +1547,8 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
   function exportData(kind) {
     const day = todayStr();
     if (kind === "items") {
-      const rows = [[FIELD.title, FIELD.status, FIELD.prio, FIELD.company, FIELD.category, FIELD.due, FIELD.notes, FIELD.attachments, L("Created", "Angelegt"), L("Last changed", "Zuletzt geändert")]];
-      items.forEach((i) => rows.push([i.title, STATUS[i.status], PRIO[i.prio], i.company, i.category, dueText(i) || L("Open end", "Offenes Ende"), i.notes, attNames(i.attachments), stamp(i.createdAt), stamp(i.updatedAt)]));
+      const rows = [[L("No.", "Nr."), FIELD.title, FIELD.status, FIELD.prio, FIELD.company, FIELD.category, FIELD.due, FIELD.notes, FIELD.attachments, L("Created", "Angelegt"), L("Last changed", "Zuletzt geändert")]];
+      [...items].sort((a, b) => (a.num || Infinity) - (b.num || Infinity)).forEach((i) => rows.push([numText(i), i.title, STATUS[i.status], PRIO[i.prio], i.company, i.category, dueText(i) || L("Open end", "Offenes Ende"), i.notes, attNames(i.attachments), stamp(i.createdAt), stamp(i.updatedAt)]));
       return saveFile("trackerapp-items-" + day + ".csv", csv(rows));
     }
     if (kind === "log") {
@@ -1622,7 +1655,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
     if (!canWrite && !id) return;
     editingId = id || null;
     const it = id ? items.find((i) => i.id === id) : null;
-    $("dlgTitle").textContent = it ? (canWrite ? L("Edit item", "Eintrag bearbeiten") : L("Item", "Eintrag")) : L("New item", "Neuer Eintrag");
+    $("dlgTitle").textContent = it ? (canWrite ? L("Edit item", "Eintrag bearbeiten") : L("Item", "Eintrag")) + (it.num ? " " + it.num : "") : L("New item", "Neuer Eintrag");
     $("fTitle").value = it ? it.title : "";
     $("fStatus").value = it ? it.status : "open";
     $("fPrio").value = it ? it.prio : "med";
@@ -1868,11 +1901,14 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
     if (prev && !changes.length) { $("dlg").close(); return; }
     const btn = $("saveBtn"); btn.disabled = true;
     try {
-      await store.saveItem(id, { ...next, createdAt: prev ? prev.createdAt : now, updatedAt: now, updatedBy: me || "" });
+      // a new item takes the lowest free number (the server assigns its own in server mode)
+      const num = prev ? prev.num : srvMode ? 0 : freeNum(items);
+      await store.saveItem(id, { ...next, num, createdAt: prev ? prev.createdAt : now, updatedAt: now, updatedBy: me || "" });
       const onlyStatus = prev && changes.length === 1 && changes[0].field === "status";
       await writeLog(prev ? (onlyStatus ? "status" : "updated") : "created", { id, title }, changes);
       $("dlg").close();
       toast(prev ? L("Item " + title + " saved", "Eintrag " + title + " gespeichert") : L("Item " + title + " added", "Eintrag " + title + " angelegt"));
+      if (!prev) fillNums();
     } catch (err) { $("fErr").textContent = errText(err); $("fErr").hidden = false; }
     finally { btn.disabled = false; }
   }
@@ -2104,7 +2140,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
     buildPalettes(); render();
     if ($("dlg").open) {
       const it = editingId ? items.find((x) => x.id === editingId) : null;
-      $("dlgTitle").textContent = it ? (canWrite ? L("Edit item", "Eintrag bearbeiten") : L("Item", "Eintrag")) : L("New item", "Neuer Eintrag");
+      $("dlgTitle").textContent = it ? (canWrite ? L("Edit item", "Eintrag bearbeiten") : L("Item", "Eintrag")) + (it.num ? " " + it.num : "") : L("New item", "Neuer Eintrag");
       $("cancelBtn").textContent = canWrite ? L("Cancel", "Abbrechen") : L("Close", "Schließen");
       $("delBtn").textContent = $("delBtn").classList.contains("armed") ? L("Delete for good", "Endgültig löschen") : L("Delete", "Löschen");
       renderAtts(); setUploadUi(); if (it) renderHistory(it.id);
@@ -2177,6 +2213,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
       setCompanies(st.companies);
       setCards(st.cards);
       render();
+      setTimeout(fillNums, 0);
     };
     cfgStore = {
       async saveCategory(id, d) { st.cats[id] = d; flush(); sync(); },
@@ -2337,7 +2374,10 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
       if (++got >= 2) { clearTimeout(timer); lastSync = Date.now(); if (canWrite) setSync("Shared · live", "Geteilt · live", "live"); else setSync("Shared · view only", "Geteilt · nur lesen", "live"); }
     };
     const fail = (err) => { clearTimeout(timer); if (err && err.code === "revoked") setSync("Access changed", "Zugriff geändert", "warn"); else setSync("Live updates stopped · reload to reconnect", "Live-Updates gestoppt · neu laden", "warn"); };
-    itemsCol.onSnapshot((snap) => { items = snap.docs.filter((d) => d.exists).map((d) => cleanItem(d.id, d.data() || {})); settle(snap); render(); }, fail);
+    itemsCol.onSnapshot((snap) => {
+      items = snap.docs.filter((d) => d.exists).map((d) => cleanItem(d.id, d.data() || {})); settle(snap); render();
+      if (!snap.metadata.fromCache) setTimeout(fillNums, 300);
+    }, fail);
     const catsCol = db.collection("categories"), compDoc = db.doc("settings/companies"), cardsDoc = db.doc("settings/cards");
     cfgStore = {
       saveCategory: (id, d) => catsCol.doc(id).set(d),
