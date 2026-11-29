@@ -158,6 +158,12 @@ section > h2 small { font-size: 0.8125rem; font-weight: 400; color: var(--muted)
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .st.started { background: #10372f; color: var(--mint); } }
 .st.doing { background: var(--teal); color: var(--ink); }
 .st.done { background: var(--ok-bg); color: var(--ok-fg); border-color: var(--ok-line); }
+.stwrap { position: relative; display: inline-flex; }
+.stwrap::after { content: "▾"; position: absolute; right: 0.5rem; top: 50%; transform: translateY(-52%); font-size: 0.7rem; pointer-events: none; color: inherit; }
+.stsel { appearance: none; -webkit-appearance: none; font-family: inherit; padding-right: 1.5rem; cursor: pointer; }
+.stsel:focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
+.stsel:disabled { cursor: progress; opacity: 0.7; }
+.stsel option { background: var(--card); color: var(--body); font-weight: 400; }
 .prio { display: inline-flex; padding: 0.2em 0.55em; border-radius: var(--radius); font-size: 0.72rem; font-weight: 600; line-height: 1.2; border: 1px solid transparent; }
 .prio.asap { background: var(--sev-asap); color: var(--sev-asap-fg); font-weight: 700; letter-spacing: 0.04em; }
 .prio.vhigh { background: var(--sev-vhigh); color: var(--sev-vhigh-fg); }
@@ -1100,8 +1106,15 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
     tb.replaceChildren(...list.map((it) => {
       const tr = el("tr", "item" + (it.status === "done" ? " is-done" : ""));
       tr.tabIndex = 0; tr.dataset.id = it.id; tr.setAttribute("aria-label", L("Open ", "Öffnen: ") + it.title);
-      const st = el("button", "chip st " + it.status, STATUS[it.status]); st.type = "button"; st.dataset.cycle = it.id; st.disabled = !canWrite;
-      st.title = canWrite ? L("Set to ", "Setzen auf ") + STATUS[NEXT[it.status]] : STATUS[it.status];
+      // Status: a drop-down for people who may edit, otherwise a plain label
+      let st;
+      if (canWrite) {
+        st = el("span", "stwrap");
+        const sel = el("select", "chip st stsel " + it.status); sel.dataset.statusId = it.id;
+        sel.setAttribute("aria-label", L("Status of ", "Status von ") + it.title);
+        Object.keys(NEXT).forEach((k) => sel.append(new Option(STATUS[k], k)));
+        sel.value = it.status; st.append(sel);
+      } else st = el("span", "chip st " + it.status, STATUS[it.status]);
       const t = el("td", "t"); const st0 = el("strong", null, it.title); t.append(st0);
       if (it.attachments.length) st0.append(el("span", "clip", "+" + it.attachments.length + (it.attachments.length === 1 ? L(" file", " Datei") : L(" files", " Dateien"))));
       if (it.notes) t.append(el("small", null, it.notes.split("\n")[0]));
@@ -2018,9 +2031,8 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
     finally { btn.disabled = false; }
   }
 
-  async function cycle(id, btn) {
-    const it = items.find((i) => i.id === id); if (!it || !canWrite) return;
-    const to = NEXT[it.status];
+  async function setStatus(id, to, btn) {
+    const it = items.find((i) => i.id === id); if (!it || !canWrite || !STATUS[to] || to === it.status) return;
     btn.disabled = true;
     try {
       const { id: _, ...rest } = it;
@@ -2123,9 +2135,12 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
   $("rows").addEventListener("click", (e) => {
     const d = e.target.closest("[data-del-item]");
     if (d) { e.stopPropagation(); deleteDoneItem(d.dataset.delItem, d); return; }
-    const c = e.target.closest("[data-cycle]");
-    if (c) { e.stopPropagation(); cycle(c.dataset.cycle, c); return; }
+    if (e.target.closest(".stwrap")) return;   // the status drop-down, not the row
     const r = e.target.closest("tr.item"); if (r) openEditor(r.dataset.id);
+  });
+  $("rows").addEventListener("change", (e) => {
+    const s = e.target.closest("[data-status-id]");
+    if (s) setStatus(s.dataset.statusId, s.value, s);
   });
   $("rows").addEventListener("keydown", (e) => {
     if ((e.key === "Enter" || e.key === " ") && e.target.matches("tr.item")) { e.preventDefault(); openEditor(e.target.dataset.id); }
