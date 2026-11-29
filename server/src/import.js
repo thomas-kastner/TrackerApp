@@ -18,7 +18,7 @@ const replace = args.includes("--replace");
 if (!file) { console.error("Usage: node src/import.js <export.json> [--replace]"); process.exit(2); }
 
 const str = (v, max) => (typeof v === "string" ? v : "").slice(0, max);
-const STATUSES = ["open", "backlog", "started", "doing", "done"], PRIOS = ["vhigh", "high", "med", "low"];
+const STATUSES = ["open", "backlog", "started", "doing", "done"], PRIOS = ["asap", "vhigh", "high", "med", "low"];
 const ts = (ms) => new Date(+ms > 0 ? +ms : Date.now());
 
 await migrate(new URL("../migrations", import.meta.url).pathname);

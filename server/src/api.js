@@ -9,7 +9,7 @@ import { filesRoutes } from "./files.js";
 
 const RANK = { readonly: 0, member: 1, admin: 2 };
 const STATUSES = ["open", "backlog", "started", "doing", "done"];
-const PRIOS = ["vhigh", "high", "med", "low"];
+const PRIOS = ["asap", "vhigh", "high", "med", "low"];
 const err = (statusCode, code, message) => Object.assign(new Error(message || code), { statusCode, code });
 export function requireRole(req, role) {
   if (RANK[req.user.role] < RANK[role]) throw err(403, "forbidden", "Your role does not allow this");

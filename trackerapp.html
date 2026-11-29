@@ -33,6 +33,7 @@
   --bad-bg: #fbefec; --bad-line: #ebc3ba; --bad-fg: #8a2f1f;
   --quiet-bg: #edeff1; --quiet-line: #d3dee6; --quiet-fg: #31404c;
   --red: #b8442c;
+  --sev-asap: #c8001e; --sev-asap-fg: #ffffff;
   --sev-vhigh: #8a2f1f; --sev-vhigh-fg: #ffffff;
   --sev-high: #b8442c; --sev-high-fg: #ffffff;
   --sev-med: #e8a33d; --sev-med-fg: #0b2038;
@@ -158,6 +159,7 @@ section > h2 small { font-size: 0.8125rem; font-weight: 400; color: var(--muted)
 .st.doing { background: var(--teal); color: var(--ink); }
 .st.done { background: var(--ok-bg); color: var(--ok-fg); border-color: var(--ok-line); }
 .prio { display: inline-flex; padding: 0.2em 0.55em; border-radius: var(--radius); font-size: 0.72rem; font-weight: 600; line-height: 1.2; border: 1px solid transparent; }
+.prio.asap { background: var(--sev-asap); color: var(--sev-asap-fg); font-weight: 700; letter-spacing: 0.04em; }
 .prio.vhigh { background: var(--sev-vhigh); color: var(--sev-vhigh-fg); }
 .prio.high { background: var(--sev-high); color: var(--sev-high-fg); }
 .prio.med { background: var(--sev-med); color: var(--sev-med-fg); }
@@ -523,7 +525,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
       <div class="field"><label for="fStatus">Status</label>
         <select id="fStatus"><option value="open" data-de="Neu">New</option><option value="backlog">Backlog</option><option value="started" data-de="Begonnen">Started</option><option value="doing" data-de="In Arbeit">In progress</option><option value="done" data-de="Erledigt">Done</option></select></div>
       <div class="field"><label for="fPrio" data-de="Priorität">Priority</label>
-        <select id="fPrio"><option value="vhigh" data-de="Sehr hoch">Very high</option><option value="high" data-de="Hoch">High</option><option value="med" selected data-de="Mittel">Medium</option><option value="low" data-de="Niedrig">Low</option></select></div>
+        <select id="fPrio"><option value="asap">ASAP</option><option value="vhigh" data-de="Sehr hoch">Very high</option><option value="high" data-de="Hoch">High</option><option value="med" selected data-de="Mittel">Medium</option><option value="low" data-de="Niedrig">Low</option></select></div>
       <div class="field"><label for="fCat" data-de="Kategorie">Category</label><select id="fCat"><option value="">-</option></select></div>
       <div class="field"><label for="fDueKind" data-de="Fälligkeit">Due</label>
         <select id="fDueKind">
@@ -687,15 +689,15 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
   // Status sequence: New → Backlog → Started → In progress → Done ("open" is the stored key for New)
   const STATUS = { open: "New", backlog: "Backlog", started: "Started", doing: "In progress", done: "Done" };
   const NEXT = { open: "backlog", backlog: "started", started: "doing", doing: "done", done: "open" };
-  const PRIO_RANK = { vhigh: 0, high: 1, med: 2, low: 3 };
-  const PRIO = { vhigh: "Very high", high: "High", med: "Medium", low: "Low" };
+  const PRIO_RANK = { asap: -1, vhigh: 0, high: 1, med: 2, low: 3 };
+  const PRIO = { asap: "ASAP", vhigh: "Very high", high: "High", med: "Medium", low: "Low" };
   const COMPANIES = ["ICARO", "Private", "scdsoft", "smarterSec", "Spinifex"];
   const FIELD = { title: "Item subject", status: "Status", prio: "Priority", company: "Company", category: "Category", due: "Due", notes: "Notes", attachments: "Attachments" };
   const LOG_PAGE = 50;
   // Label sets that switch with the language (keys stay the same)
   const LABELS = {
     status: { open: ["New", "Neu"], backlog: ["Backlog", "Backlog"], started: ["Started", "Begonnen"], doing: ["In progress", "In Arbeit"], done: ["Done", "Erledigt"] },
-    prio: { vhigh: ["Very high", "Sehr hoch"], high: ["High", "Hoch"], med: ["Medium", "Mittel"], low: ["Low", "Niedrig"] },
+    prio: { asap: ["ASAP", "ASAP"], vhigh: ["Very high", "Sehr hoch"], high: ["High", "Hoch"], med: ["Medium", "Mittel"], low: ["Low", "Niedrig"] },
     field: { title: ["Item subject", "Betreff"], status: ["Status", "Status"], prio: ["Priority", "Priorität"], company: ["Company", "Firma"], category: ["Category", "Kategorie"], due: ["Due", "Fälligkeit"], notes: ["Notes", "Notizen"], attachments: ["Attachments", "Anhänge"] },
     role: { admin: ["Admin", "Admin"], member: ["Member", "Mitglied"], readonly: ["Read-only", "Nur lesen"] },
     test: { admin: ["Test Admin", "Test-Admin"], member: ["Test Member", "Test-Mitglied"], readonly: ["Test Read-only", "Test-Nur-lesen"] },
