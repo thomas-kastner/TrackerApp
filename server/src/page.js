@@ -34,10 +34,11 @@ export async function pageRoutes(app) {
   await app.register(fastifyStatic, { root: pkgDir("@fontsource/ibm-plex-mono"), prefix: "/fonts/ibm-plex-mono/", decorateReply: false, maxAge: "30d", immutable: true });
   app.get("/fonts/fonts.css", async (_req, reply) => reply.type("text/css; charset=utf-8").header("Cache-Control", "public, max-age=86400").send(FONTS_CSS));
 
-  app.get("/", async (req, reply) => {
+  // The page answers at /, /trackerapp and /trackerapp.html; after sign-in you come back to the address you opened
+  const showPage = async (req, reply) => {
     const user = await loadSession(req);
-    if (!user) return reply.redirect("/auth/login");
+    if (!user) return reply.redirect("/auth/login?next=" + encodeURIComponent(req.url.split("?")[0]));
     return reply.header("Content-Security-Policy", page.csp).header("Cache-Control", "no-store").type("text/html; charset=utf-8").send(page.html);
-  });
-  app.get("/trackerapp.html", async (_req, reply) => reply.redirect("/"));
+  };
+  for (const p of ["/", "/trackerapp", "/trackerapp.html"]) app.get(p, showPage);
 }

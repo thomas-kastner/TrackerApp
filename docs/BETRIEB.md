@@ -124,4 +124,4 @@ Mit GitHub Actions baut jeder Push auf `main` und jedes Tag `v*` ein Image `ghcr
 
 ## Lokal testen (Windows mit Docker Desktop)
 
-In `.env`: `SITE_ADDRESS=:80`, `PUBLIC_URL=http://localhost:8088`, `HTTP_PORT=8088`, dann `docker compose up -d --build` und `http://localhost:8088` öffnen.
+In `.env`: `SITE_ADDRESS=:80`, `PUBLIC_URL=http://localhost:8088`, `HTTP_PORT=8088`, dann `docker compose up -d --build` und `http://localhost:8088` öffnen. Die Seite ist auch unter `/trackerapp` und `/trackerapp.html` erreichbar (z. B. für ein Lesezeichen); nach der Anmeldung landet man wieder auf der aufgerufenen Adresse.
