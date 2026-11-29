@@ -12,7 +12,8 @@ const require = createRequire(import.meta.url);
 const pkgDir = (name) => path.dirname(require.resolve(`${name}/package.json`));
 
 function buildPage() {
-  let html = fs.readFileSync(config.htmlPath, "utf8");
+  // LF only: browsers turn CRLF into LF before checking the script hash, so a CRLF copy would be blocked
+  let html = fs.readFileSync(config.htmlPath, "utf8").replace(/\r\n?/g, "\n");
   // no font requests to Google: the fonts come from this server (privacy, GDPR)
   html = html.replace(/<link[^>]+fonts\.(googleapis|gstatic)\.com[^>]*>\s*/g, "");
   html = html.replace("<title>", '<meta name="viewport" content="width=device-width, initial-scale=1">\n<meta name="trackerapp-server" content="1">\n<link rel="stylesheet" href="/fonts/fonts.css">\n<title>');

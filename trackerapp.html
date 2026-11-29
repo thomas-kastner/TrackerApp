@@ -151,13 +151,31 @@ section > h2 small { font-size: 0.8125rem; font-weight: 400; color: var(--muted)
 .st { cursor: pointer; }
 .st[disabled] { cursor: default; }
 .st::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
-.st.open { background: var(--quiet-bg); color: var(--quiet-fg); border-color: var(--quiet-line); }
-.st.backlog { background: var(--card); color: var(--muted); border: 1px dashed var(--sev-low-line); }
-.st.started { background: var(--mint-surface); color: var(--teal-text); border-color: var(--teal); }
-:root[data-theme="dark"] .st.started { background: #10372f; color: var(--mint); }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .st.started { background: #10372f; color: var(--mint); } }
-.st.doing { background: var(--teal); color: var(--ink); }
-.st.done { background: var(--ok-bg); color: var(--ok-fg); border-color: var(--ok-line); }
+/* status colours (chosen per status in Settings → Statuses) */
+.st.c-grey { background: var(--quiet-bg); color: var(--quiet-fg); border-color: var(--quiet-line); }
+.st.c-dashed { background: var(--card); color: var(--muted); border: 1px dashed var(--sev-low-line); }
+.st.c-mint { background: var(--mint-surface); color: var(--teal-text); border-color: var(--teal); }
+.st.c-teal { background: var(--teal); color: var(--ink); }
+.st.c-green { background: var(--ok-bg); color: var(--ok-fg); border-color: var(--ok-line); }
+.st.c-amber { background: var(--sev-med); color: var(--sev-med-fg); }
+.st.c-red { background: var(--sev-high); color: var(--sev-high-fg); }
+.st.c-blue { background: #dce8f7; color: #1d4f91; border-color: #8fb3e0; }
+.st.c-purple { background: #ece3f6; color: #5b3486; border-color: #b79ad8; }
+:root[data-theme="dark"] .st.c-mint { background: #10372f; color: var(--mint); }
+:root[data-theme="dark"] .st.c-blue { background: #17304f; color: #a9c8f0; border-color: #3d6596; }
+:root[data-theme="dark"] .st.c-purple { background: #2f2142; color: #d3bdf0; border-color: #6b4f8f; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .st.c-mint { background: #10372f; color: var(--mint); }
+  :root:not([data-theme="light"]) .st.c-blue { background: #17304f; color: #a9c8f0; border-color: #3d6596; }
+  :root:not([data-theme="light"]) .st.c-purple { background: #2f2142; color: #d3bdf0; border-color: #6b4f8f; }
+}
+.st-row .card-row-top input { flex: 1 1 8rem; min-width: 0; }
+.st-row .card-row-top .chip { flex: none; }
+.st-opts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 8px; font-size: 0.8125rem; }
+.st-opts label { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
+.st-opts select, .st-opts input[type="text"] { font-size: 0.8125rem; padding: 0.2rem 0.4rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--card); color: var(--body); }
+.st-opts .n { margin-left: auto; color: var(--muted); }
+.st-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--tert); font-size: 0.8125rem; }
 .stwrap { position: relative; display: inline-flex; }
 .stwrap::after { content: "▾"; position: absolute; right: 0.5rem; top: 50%; transform: translateY(-52%); font-size: 0.7rem; pointer-events: none; color: inherit; }
 .stsel { appearance: none; -webkit-appearance: none; font-family: inherit; padding-right: 1.5rem; cursor: pointer; }
@@ -440,16 +458,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
       <div class="panel">
         <div class="toolbar">
           <input class="grow" id="q" type="search" placeholder="Search subject, notes, category, company" aria-label="Search items" data-de-ph="Betreff, Notizen, Kategorie, Firma durchsuchen" data-de-aria="Einträge durchsuchen">
-          <select id="statusF" aria-label="Status">
-            <option value="all" selected data-de="Alle Status">All statuses</option>
-            <option value="open" data-de="Neu">New</option>
-            <option value="backlog">Backlog</option>
-            <option value="started" data-de="Begonnen">Started</option>
-            <option value="doing" data-de="In Arbeit">In progress</option>
-            <option value="done" data-de="Erledigt">Done</option>
-            <option value="active" data-de="Nicht erledigt">Not done</option>
-            <option value="late" data-de="Überfällig">Overdue</option>
-          </select>
+          <select id="statusF" aria-label="Status"><option value="all" selected>All statuses</option></select>
           <select id="cat" aria-label="Category" data-de-aria="Kategorie"><option value="">All categories</option></select>
           <select id="comp" aria-label="Company" data-de-aria="Firma"><option value="">All companies</option></select>
         </div>
@@ -529,7 +538,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
       <select id="fCompany"><option value="">-</option></select></div>
     <div class="grid2">
       <div class="field"><label for="fStatus">Status</label>
-        <select id="fStatus"><option value="open" data-de="Neu">New</option><option value="backlog">Backlog</option><option value="started" data-de="Begonnen">Started</option><option value="doing" data-de="In Arbeit">In progress</option><option value="done" data-de="Erledigt">Done</option></select></div>
+        <select id="fStatus"></select></div>
       <div class="field"><label for="fPrio" data-de="Priorität">Priority</label>
         <select id="fPrio"><option value="asap">ASAP</option><option value="vhigh" data-de="Sehr hoch">Very high</option><option value="high" data-de="Hoch">High</option><option value="med" selected data-de="Mittel">Medium</option><option value="low" data-de="Niedrig">Low</option></select></div>
       <div class="field"><label for="fCat" data-de="Kategorie">Category</label><select id="fCat"><option value="">-</option></select></div>
@@ -619,6 +628,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
       <button class="tab" type="button" role="tab" data-tab="cards" aria-selected="false" data-de="Kacheln">Cards</button>
       <button class="tab" type="button" role="tab" data-tab="categories" aria-selected="false" data-de="Kategorien">Categories</button>
       <button class="tab" type="button" role="tab" data-tab="companies" aria-selected="false" data-de="Firmen">Companies</button>
+      <button class="tab" type="button" role="tab" data-tab="statuses" aria-selected="false" data-de="Status">Statuses</button>
       <button class="tab" type="button" role="tab" data-tab="export" aria-selected="false">Export</button>
     </div>
 
@@ -630,7 +640,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
         <div class="field"><label for="setDefSort" data-de="Standard-Sortierung">Default sort</label>
           <select id="setDefSort"><option value="due" data-de="Fälligkeit">Due date</option><option value="prio" data-de="Priorität">Priority</option><option value="new" data-de="Neueste zuerst">Newest first</option><option value="upd" data-de="Zuletzt geändert">Recently changed</option><option value="title" data-de="Betreff">Title</option><option value="num" data-de="Nummer">Number</option></select></div>
         <div class="field"><label for="setDefStatus" data-de="Standard-Statusfilter">Default status filter</label>
-          <select id="setDefStatus"><option value="all" data-de="Alle Status">All statuses</option><option value="open" data-de="Neu">New</option><option value="backlog">Backlog</option><option value="started" data-de="Begonnen">Started</option><option value="doing" data-de="In Arbeit">In progress</option><option value="done" data-de="Erledigt">Done</option><option value="active" data-de="Nicht erledigt">Not done</option><option value="late" data-de="Überfällig">Overdue</option></select></div>
+          <select id="setDefStatus"><option value="all">All statuses</option></select></div>
       </div>
       <p class="hint" data-de="Die Standards gelten für Karten, die Sie noch nicht gefiltert haben. Benutzte Karten behalten ihre eigenen Filter.">The defaults apply to cards you haven't filtered yet. Cards you have used keep their own filters.</p>
       <div class="checks">
@@ -670,12 +680,23 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
       </div>
     </div>
 
+    <div class="tabpanel" data-panel="statuses" role="tabpanel" hidden>
+      <p class="hint" id="stHint"></p>
+      <ol class="cfg-list" id="stList"></ol>
+      <datalist id="stRowNames"></datalist>
+      <div class="cfg-add" id="stAdd">
+        <label class="sr" for="newSt" data-de="Neuer Status">New status</label>
+        <input id="newSt" maxlength="40" placeholder="New status" autocomplete="off" data-de-ph="Neuer Status">
+        <button class="btn btn-primary btn-sm" id="addStBtn" type="button" data-de="Status hinzufügen">Add status</button>
+      </div>
+    </div>
+
     <div class="tabpanel" data-panel="export" role="tabpanel" hidden>
       <p class="hint" data-de="Laden Sie die Daten des Trackers herunter. CSV öffnet sich in Excel; JSON enthält alles für eine Sicherung.">Download the tracker's data. CSV opens in Excel; JSON keeps everything for a backup.</p>
       <div class="export-rows">
         <div><strong data-de="Einträge">Items</strong><span class="hint" id="expItemsN"></span><button class="btn btn-sm" type="button" data-export="items" data-de="CSV herunterladen">Download CSV</button></div>
         <div><strong data-de="Änderungsprotokoll">Change log</strong><span class="hint" id="expLogN"></span><button class="btn btn-sm" type="button" data-export="log" data-de="CSV herunterladen">Download CSV</button></div>
-        <div><strong data-de="Alles">Everything</strong><span class="hint" data-de="Einträge, Protokoll, Kacheln, Kategorien, Firmen">Items, change log, cards, categories, companies</span><button class="btn btn-sm" type="button" data-export="json" data-de="JSON herunterladen">Download JSON</button></div>
+        <div><strong data-de="Alles">Everything</strong><span class="hint" data-de="Einträge, Protokoll, Kacheln, Kategorien, Firmen, Status">Items, change log, cards, categories, companies, statuses</span><button class="btn btn-sm" type="button" data-export="json" data-de="JSON herunterladen">Download JSON</button></div>
       </div>
     </div>
   </div>
@@ -692,9 +713,26 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
   let lang = "en";
   const L = (en, de) => (lang === "de" ? de : en);
   const nItems = (n) => n + " " + (n === 1 ? L("item", "Eintrag") : L("items", "Einträge"));
-  // Status sequence: New → Backlog → Started → In progress → Done ("open" is the stored key for New)
-  const STATUS = { open: "New", backlog: "Backlog", started: "Started", doing: "In progress", done: "Done" };
-  const NEXT = { open: "backlog", backlog: "started", started: "doing", doing: "done", done: "open" };
+  // Statuses are set up in Settings → Statuses: {id, en, de, color, closed, row}. "closed" works like Done
+  // (never overdue, struck through, can be deleted); "row" is the overview card row it counts in ("" = none).
+  const STATUS_COLORS = ["grey", "dashed", "mint", "teal", "green", "amber", "red", "blue", "purple"];
+  const DEFAULT_STATUSES = [
+    { id: "open", en: "New", de: "Neu", color: "grey", closed: false, row: "New" },
+    { id: "backlog", en: "Backlog", de: "Backlog", color: "dashed", closed: false, row: "Backlog" },
+    { id: "started", en: "Started", de: "Begonnen", color: "mint", closed: false, row: "Started / In progress" },
+    { id: "doing", en: "In progress", de: "In Arbeit", color: "teal", closed: false, row: "Started / In progress" },
+    { id: "done", en: "Done", de: "Erledigt", color: "green", closed: true, row: "" },
+  ];
+  let statusDefs = DEFAULT_STATUSES.map((x) => ({ ...x }));
+  let statusRetired = {};    // names of removed statuses, so old change log entries still read well
+  const STATUS = {};         // id -> name in the current language
+  const stDef = (id) => statusDefs.find((x) => x.id === id);
+  const stLabel = (id) => { const d = stDef(id) || statusRetired[id]; return d ? (lang === "de" ? d.de || d.en : d.en) : id; };
+  const stClass = (id) => "c-" + ((stDef(id) || {}).color || "grey");
+  const isClosed = (it) => !!(stDef(it.status) || {}).closed;
+  const firstOpen = () => (statusDefs.find((x) => !x.closed) || statusDefs[0]).id;
+  function labelStatuses() { Object.keys(STATUS).forEach((k) => delete STATUS[k]); statusDefs.forEach((x) => { STATUS[x.id] = stLabel(x.id); }); }
+  labelStatuses();
   const PRIO_RANK = { asap: -1, vhigh: 0, high: 1, med: 2, low: 3 };
   const PRIO = { asap: "ASAP", vhigh: "Very high", high: "High", med: "Medium", low: "Low" };
   const COMPANIES = ["ICARO", "Private", "scdsoft", "smarterSec", "Spinifex"];
@@ -702,7 +740,6 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
   const LOG_PAGE = 50;
   // Label sets that switch with the language (keys stay the same)
   const LABELS = {
-    status: { open: ["New", "Neu"], backlog: ["Backlog", "Backlog"], started: ["Started", "Begonnen"], doing: ["In progress", "In Arbeit"], done: ["Done", "Erledigt"] },
     prio: { asap: ["ASAP", "ASAP"], vhigh: ["Very high", "Sehr hoch"], high: ["High", "Hoch"], med: ["Medium", "Mittel"], low: ["Low", "Niedrig"] },
     field: { title: ["Item subject", "Betreff"], status: ["Status", "Status"], prio: ["Priority", "Priorität"], company: ["Company", "Firma"], category: ["Category", "Kategorie"], due: ["Due", "Fälligkeit"], notes: ["Notes", "Notizen"], attachments: ["Attachments", "Anhänge"] },
     role: { admin: ["Admin", "Admin"], member: ["Member", "Mitglied"], readonly: ["Read-only", "Nur lesen"] },
@@ -833,7 +870,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
     if (r.f === "year") { const mn = monthName(r.m); out += r.by === "nth" ? L(` on the ${ord(r.nth)} ${dowName(r.dow)} of ${mn}`, ` am ${ord(r.nth)} ${dowName(r.dow)} im ${mn}`) : r.d === -1 ? L(` on the last day of ${mn}`, ` am letzten Tag im ${mn}`) : L(` on ${r.d} ${mn}`, ` am ${r.d}. ${mn}`); }
     return out + tm(r.t) + (r.until ? L(" until ", " bis ") + r.until : "");
   }
-  const isLate = (it) => { if (it.status === "done" || it.rep || !it.due) return false; return nextDue(it) < new Date(); };
+  const isLate = (it) => { if (isClosed(it) || it.rep || !it.due) return false; return nextDue(it) < new Date(); };
   const s = (v, max) => (typeof v === "string" ? v : "").slice(0, max);
   // ---------- rich-text notes: everything stored is cleaned to a small allow-list ----------
   const ASSET_ID = /^[a-f0-9]{32}$/;
@@ -954,7 +991,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
     id,
     num: okNum(+d.num) ? +d.num : 0,
     title: s(d.title, 200) || "(untitled)",
-    status: STATUS[d.status] ? d.status : "open",
+    status: /^[A-Za-z0-9_-]{1,40}$/.test(d.status || "") ? d.status : firstOpen(),   // kept even before the status list has loaded
     prio: PRIO[d.prio] ? d.prio : "med",
     category: s(d.category, 60),
     company: s(d.company, 60),
@@ -978,7 +1015,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
   });
   const showVal = (field, v) => {
     if (!v) return field === "due" ? L("Open end", "Offenes Ende") : "-";
-    if (field === "status") return STATUS[v] || v;
+    if (field === "status") return stLabel(v);
     if (field === "prio") return PRIO[v] || v;
     // the server stores the due rule as data, so it reads in the viewer's language
     if (field === "due" && v.startsWith("§")) {
@@ -996,24 +1033,41 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
 
   // ---------- overview cards ----------
   function statsFor(list) {
-    const active = list.filter((i) => i.status !== "done");
-    const late = list.filter(isLate).length;
-    const done = list.length - active.length;
+    const by = {};
+    list.forEach((i) => { by[i.status] = (by[i.status] || 0) + 1; });
     const last = list.reduce((m, i) => Math.max(m, i.updatedAt), 0);
-    return { total: list.length, open: list.filter((i) => i.status === "open").length, backlog: list.filter((i) => i.status === "backlog").length, started: list.filter((i) => i.status === "started").length, doing: list.filter((i) => i.status === "doing").length, late, done, pct: list.length ? Math.round((100 * done) / list.length) : 0, last };
+    return { total: list.length, by, active: list.filter((i) => !isClosed(i)).length, late: list.filter(isLate).length, last };
   }
+  // Card rows from the statuses: statuses with the same row name are added up; no row name = not on the cards
+  function cardRows() {
+    const rows = [];
+    statusDefs.forEach((x) => {
+      if (!x.row) return;
+      let r = rows.find((y) => y.key === x.row.toLowerCase());
+      if (!r) rows.push((r = { key: x.row.toLowerCase(), text: x.row, ids: [] }));
+      r.ids.push(x.id);
+    });
+    return rows.map((r) => ({ label: rowLabel(r.text), ids: r.ids }));
+  }
+  // Parts of a row name that are status names read in the viewer's language ("Started / In progress" → "Begonnen / In Arbeit")
+  const rowLabel = (t) => t.split(/\s*\/\s*/).map((p) => {
+    const d = statusDefs.find((x) => [x.en, x.de].some((n) => n && n.toLowerCase() === p.toLowerCase()));
+    return d ? stLabel(d.id) : p;
+  }).join(" / ");
   function card(title, desc, st, onShow, newCat) {
     const c = el("article", "card");
     const h = el("div", "card-head");
     h.append(el("h3", null, title));
-    const chip = st.late ? el("span", "chip attn", st.late + L(" overdue", " überfällig")) : st.total && st.open + st.backlog + st.started + st.doing === 0 ? el("span", "chip ok", STATUS.done) : el("span", "chip ok", "OK");
+    const chip = st.late ? el("span", "chip attn", st.late + L(" overdue", " überfällig")) : st.total && st.active === 0 ? el("span", "chip ok", L("Done", "Erledigt")) : el("span", "chip ok", "OK");
     if (!st.total) { chip.className = "chip idle"; chip.textContent = L("Empty", "Leer"); }
     h.append(chip);
     c.append(h);
     if (desc) c.append(el("p", "desc", desc));
     const dl = el("dl", "kv");
     const row = (k, v, bad, strong) => { dl.append(el("dt", strong ? "total" : null, k)); const dd = el("dd", [bad ? "bad" : "", strong ? "total" : ""].join(" ").trim() || null, String(v)); dl.append(dd); };
-    row(STATUS.open, st.open); row(STATUS.backlog, st.backlog); row(STATUS.started + " / " + STATUS.doing, st.started + st.doing); row(L("Overdue", "Überfällig"), st.late, st.late > 0); row(L("Overall items", "Einträge gesamt"), st.total, false, true);    c.append(dl);
+    cardRows().forEach((r) => row(r.label, r.ids.reduce((n, id) => n + (st.by[id] || 0), 0)));
+    row(L("Overdue", "Überfällig"), st.late, st.late > 0); row(L("Overall items", "Einträge gesamt"), st.total, false, true);
+    c.append(dl);
     c.append(el("div", "asof", st.last ? L("Last change ", "Letzte Änderung ") + stamp(st.last) : L("No changes yet", "Noch keine Änderungen")));
     const links = el("div", "links");
     const a = el("button", "link", L("Show items", "Einträge anzeigen")); a.type = "button"; a.addEventListener("click", onShow);
@@ -1060,8 +1114,8 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
 
     const q = $("q").value.trim().toLowerCase(), f = $("statusF").value;
     const list = items.filter((i) => {
-      if (f === "active" && i.status === "done") return false;
-      if (STATUS[f] && i.status !== f) return false;
+      if (f === "active" && isClosed(i)) return false;
+      if (stDef(f) && i.status !== f) return false;
       if (f === "late" && !isLate(i)) return false;
       if (catSet ? !catSet.has(i.category) : catSel.value && i.category !== catSel.value) return false;
       if ($("comp").value && i.company !== $("comp").value) return false;
@@ -1073,7 +1127,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
     const coll = new Intl.Collator(lang, { sensitivity: "base", numeric: true });
     const val = (i, k) =>
       k === "num" ? i.num || null
-      : k === "status" ? STATUS_RANK[i.status] ?? null
+      : k === "status" ? (statusDefs.findIndex((x) => x.id === i.status) + 1 || null)   // the order set in Settings
       : k === "title" ? i.title || null
       : k === "prio" ? PRIO_RANK[i.prio] ?? null
       : k === "company" ? i.company || null
@@ -1104,17 +1158,19 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
     }
     const today = todayStr();
     tb.replaceChildren(...list.map((it) => {
-      const tr = el("tr", "item" + (it.status === "done" ? " is-done" : ""));
+      const closed = isClosed(it);
+      const tr = el("tr", "item" + (closed ? " is-done" : ""));
       tr.tabIndex = 0; tr.dataset.id = it.id; tr.setAttribute("aria-label", L("Open ", "Öffnen: ") + it.title);
       // Status: a drop-down for people who may edit, otherwise a plain label
       let st;
       if (canWrite) {
         st = el("span", "stwrap");
-        const sel = el("select", "chip st stsel " + it.status); sel.dataset.statusId = it.id;
+        const sel = el("select", "chip st stsel " + stClass(it.status)); sel.dataset.statusId = it.id;
         sel.setAttribute("aria-label", L("Status of ", "Status von ") + it.title);
-        Object.keys(NEXT).forEach((k) => sel.append(new Option(STATUS[k], k)));
+        statusDefs.forEach((x) => sel.append(new Option(STATUS[x.id], x.id)));
+        if (!stDef(it.status)) sel.append(new Option(stLabel(it.status), it.status));
         sel.value = it.status; st.append(sel);
-      } else st = el("span", "chip st " + it.status, STATUS[it.status]);
+      } else st = el("span", "chip st " + stClass(it.status), stLabel(it.status));
       const t = el("td", "t"); const st0 = el("strong", null, it.title); t.append(st0);
       if (it.attachments.length) st0.append(el("span", "clip", "+" + it.attachments.length + (it.attachments.length === 1 ? L(" file", " Datei") : L(" files", " Dateien"))));
       if (it.notes) t.append(el("small", null, it.notes.split("\n")[0]));
@@ -1126,16 +1182,16 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
       if (it.rep) {
         const n = nextDue(it);
         due = el("td", "due rep", dueText(it));
-        if (n && it.status !== "done") due.append(el("span", "next mono", L("next ", "nächster ") + (ymd(n) === today ? L("today", "heute") : ymd(n)) + (it.rep.t ? " " + it.rep.t : "")));
+        if (n && !closed) due.append(el("span", "next mono", L("next ", "nächster ") + (ymd(n) === today ? L("today", "heute") : ymd(n)) + (it.rep.t ? " " + it.rep.t : "")));
       } else {
-        const txt = it.due ? (it.due === today && it.status !== "done" ? it.due + L(" today", " heute") : it.due) + (it.dueTime ? " " + it.dueTime : "") : L("Open end", "Offenes Ende");
+        const txt = it.due ? (it.due === today && !closed ? it.due + L(" today", " heute") : it.due) + (it.dueTime ? " " + it.dueTime : "") : L("Open end", "Offenes Ende");
         due = el("td", "due mono" + (late ? " late" : it.due ? "" : " dash"), txt);
       }
       if (late) due.title = L("Overdue", "Überfällig");
       const c0 = el("td"); c0.append(st);
       // Done items get their own delete button (Admins only), with a confirm click
       const act = el("td", "act-cell");
-      if (it.status === "done" && isAdmin()) {
+      if (closed && isAdmin()) {
         const armed = delItemArmed === it.id;
         const b = el("button", "btn btn-sm btn-danger" + (armed ? " armed" : ""), armed ? L("Delete for good", "Endgültig löschen") : L("Delete", "Löschen"));
         b.type = "button"; b.dataset.delItem = it.id; b.setAttribute("aria-label", (armed ? L("Confirm delete of ", "Löschen bestätigen: ") : L("Delete ", "Löschen: ")) + it.title);
@@ -1149,7 +1205,6 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
   // ---------- multi-column sort ----------
   // The sort is an ordered list of levels {k: column, d: 1 ascending | -1 descending},
   // stored per card as "due:a,prio:a". The old single presets still load.
-  const STATUS_RANK = { open: 0, backlog: 1, started: 2, doing: 3, done: 4 };
   const SORT_COLS = ["num", "status", "title", "prio", "company", "category", "due", "created", "updated"];
   const SORT_PRESET = { due: "due:a,prio:a", prio: "prio:a,due:a", new: "created:d", upd: "updated:d", title: "title:a", num: "num:a" };
   const HEAD_COLS = ["num", "status", "title", "prio", "company", "category", "due"];   // the table's columns, in order
@@ -1494,6 +1549,13 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
     const count = (field, v) => items.filter((i) => i[field] === v).length;
     $("catList2").replaceChildren(...[...catDocs].sort((a, b) => byName(a.name, b.name)).map((c) => cfgRow("cat", c.id, c.name, count("category", c.name), admin, -1, 0)));
     $("compList").replaceChildren(...companies.map((c) => cfgRow("comp", c, c, count("company", c), admin, -1, 0)));
+    $("stHint").textContent = admin
+      ? L("The status drop-downs list these in this order. Closed statuses work like Done. Statuses with the same card row are added up on the overview cards; an empty card row is not shown. Renaming keeps the status on its items.", "Die Status-Auswahl zeigt diese in dieser Reihenfolge. Abgeschlossene Status wirken wie Erledigt. Status mit derselben Kachelzeile werden auf den Übersichtskacheln zusammengezählt; ohne Kachelzeile erscheinen sie dort nicht. Beim Umbenennen behalten die Einträge ihren Status.")
+      : L("Only Admins can change statuses.", "Nur Admins können Status ändern.");
+    $("stAdd").hidden = !admin;
+    if (stArmed && !stDef(stArmed)) stArmed = null;
+    $("stList").replaceChildren(...statusDefs.map((x, n) => statusRow(x, n, statusDefs.length, admin)));
+    $("stRowNames").replaceChildren(...[...new Set(statusDefs.map((x) => x.row).filter(Boolean))].map((r) => new Option(r, r)));
     $("expItemsN").textContent = nItems(items.length);
     $("expLogN").textContent = logs.length + " " + L(logs.length === 1 ? "entry" : "entries", logs.length === 1 ? "Eintrag" : "Einträge");
   }
@@ -1597,6 +1659,132 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
     saveCardList([...cards(), { id: slug(title), title, cats: [] }], L("Card " + title + " added. Tick its categories below.", "Kachel " + title + " hinzugefügt. Haken Sie unten ihre Kategorien an."));
     inp.value = "";
   }
+  // ---------- statuses ----------
+  function cleanStatusList(list) {
+    const seen = new Set();
+    const out = (Array.isArray(list) ? list : []).slice(0, 30).map((x) => ({
+      id: s(x && x.id, 40), en: s(x && x.en, 40).trim(), de: s(x && x.de, 40).trim(),
+      color: STATUS_COLORS.includes(x && x.color) ? x.color : "grey", closed: !!(x && x.closed), row: s(x && x.row, 60).trim(),
+    })).filter((x) => /^[A-Za-z0-9_-]{1,40}$/.test(x.id) && x.en && !seen.has(x.id) && seen.add(x.id));
+    return out.length && out.some((x) => !x.closed) ? out : null;
+  }
+  function setStatusDefs(list, retired) {
+    statusDefs = cleanStatusList(list) || DEFAULT_STATUSES.map((x) => ({ ...x }));
+    statusRetired = retired && typeof retired === "object" && !Array.isArray(retired) ? retired : {};
+    labelStatuses(); fillStatusSelects();
+  }
+  // Status filter, default status filter: every status, plus "not done" and "overdue"
+  function fillStatusSelects() {
+    const extra = () => [new Option(L("Not done", "Nicht erledigt"), "active"), new Option(L("Overdue", "Überfällig"), "late")];
+    [$("statusF"), $("setDefStatus")].forEach((sel) => {
+      const v = sel.value;
+      sel.replaceChildren(new Option(L("All statuses", "Alle Status"), "all"), ...statusDefs.map((x) => new Option(STATUS[x.id], x.id)), ...extra());
+      sel.value = [...sel.options].some((o) => o.value === v) ? v : "all";
+    });
+    const want = (prefs.cards[cardKey()] || {}).status;   // a remembered filter on a status that has only just loaded
+    if (want && okVal("statusF", want)) $("statusF").value = want;
+  }
+  const COLOR_NAME = { grey: ["Grey", "Grau"], dashed: ["Outline", "Umriss"], mint: ["Mint", "Mint"], teal: ["Teal", "Petrol"], green: ["Green", "Grün"], amber: ["Amber", "Gelb"], red: ["Red", "Rot"], blue: ["Blue", "Blau"], purple: ["Purple", "Lila"] };
+  let stArmed = null;        // status being removed (shows the confirm box)
+  function statusRow(x, idx, total, admin) {
+    const li = el("li", "card-row st-row"), top = el("div", "card-row-top");
+    const n = items.filter((i) => i.status === x.id).length;
+    top.append(el("span", "chip st c-" + x.color, stLabel(x.id)));
+    const name = (field, label) => {
+      const i = el("input"); i.value = x[field]; i.maxLength = 40; i.disabled = !admin; i.dataset.stEdit = field; i.dataset.key = x.id;
+      i.placeholder = field === "de" ? L("German name", "Deutscher Name") : L("English name", "Englischer Name"); i.setAttribute("aria-label", label + " " + x.en);
+      return i;
+    };
+    top.append(name("en", L("English name of", "Englischer Name von")), name("de", L("German name of", "Deutscher Name von")));
+    if (admin) {
+      const up = el("button", "btn-icon", "↑"); up.type = "button"; up.disabled = idx === 0; up.dataset.stMove = "-1"; up.dataset.key = x.id; up.setAttribute("aria-label", L("Move " + x.en + " up", x.en + " nach oben"));
+      const dn = el("button", "btn-icon", "↓"); dn.type = "button"; dn.disabled = idx === total - 1; dn.dataset.stMove = "1"; dn.dataset.key = x.id; dn.setAttribute("aria-label", L("Move " + x.en + " down", x.en + " nach unten"));
+      const del = el("button", "btn btn-sm btn-danger", L("Remove", "Entfernen")); del.type = "button"; del.dataset.stRemove = x.id;
+      top.append(up, dn, del);
+    }
+    li.append(top);
+    const opts = el("div", "st-opts");
+    const col = el("select"); col.dataset.stEdit = "color"; col.dataset.key = x.id; col.disabled = !admin;
+    STATUS_COLORS.forEach((c) => col.append(new Option(L(COLOR_NAME[c][0], COLOR_NAME[c][1]), c))); col.value = x.color;
+    const lc = el("label"); lc.append(document.createTextNode(L("Colour", "Farbe")), col);
+    const cb = el("input"); cb.type = "checkbox"; cb.checked = x.closed; cb.disabled = !admin; cb.dataset.stEdit = "closed"; cb.dataset.key = x.id;
+    const lk = el("label"); lk.title = L("Closed items are never overdue, are shown struck through and can be deleted, like Done.", "Abgeschlossene Einträge sind nie überfällig, werden durchgestrichen und können gelöscht werden, wie Erledigt.");
+    lk.append(cb, document.createTextNode(L("Closed (like Done)", "Abgeschlossen (wie Erledigt)")));
+    const row = el("input"); row.type = "text"; row.value = x.row; row.maxLength = 60; row.disabled = !admin; row.dataset.stEdit = "row"; row.dataset.key = x.id;
+    row.setAttribute("list", "stRowNames"); row.placeholder = L("not on cards", "nicht auf Kacheln");
+    const lr = el("label"); lr.title = L("Statuses with the same card row are added up in one row on the overview cards. Empty: not shown.", "Status mit derselben Kachelzeile werden auf den Übersichtskacheln in einer Zeile zusammengezählt. Leer: nicht angezeigt.");
+    lr.append(document.createTextNode(L("Card row", "Kachelzeile")), row);
+    opts.append(lc, lk, lr, el("span", "n", nItems(n)));
+    li.append(opts);
+    if (admin && stArmed === x.id) {
+      const box = el("div", "st-confirm");
+      if (n) {
+        const to = el("select"); to.id = "stMoveTo"; to.setAttribute("aria-label", L("Move its items to", "Einträge verschieben nach"));
+        statusDefs.filter((y) => y.id !== x.id).forEach((y) => to.append(new Option(stLabel(y.id), y.id)));
+        box.append(document.createTextNode(L("Move the items with this status (" + n + ") to", "Einträge mit diesem Status (" + n + ") verschieben nach")), to);
+      } else box.append(document.createTextNode(L("No item has this status.", "Kein Eintrag hat diesen Status.")));
+      const ok = el("button", "btn btn-sm btn-danger armed", n ? L("Move and remove", "Verschieben und entfernen") : L("Remove for good", "Endgültig entfernen")); ok.type = "button"; ok.dataset.stConfirm = x.id;
+      const no = el("button", "btn btn-sm", L("Cancel", "Abbrechen")); no.type = "button"; no.dataset.stCancel = "1";
+      box.append(ok, no); li.append(box);
+    }
+    return li;
+  }
+  async function saveStatusList(list, msg, retired) {
+    try { await cfgStore.saveStatuses(list.map((x) => ({ ...x })), retired || statusRetired); if (msg) toast(msg); }
+    catch (err) { toast(errText(err)); }
+    renderSettings();
+  }
+  function editStatus(id, field, value) {
+    const x = stDef(id); if (!x) return;
+    let v = typeof value === "string" ? value.trim() : !!value;
+    if (field === "en" && !v) { toast(L("A status needs an English name.", "Ein Status braucht einen englischen Namen.")); renderSettings(); return; }
+    if ((field === "en" || field === "de") && v && statusDefs.some((y) => y.id !== id && [y.en, y.de].some((nm) => nm && nm.toLowerCase() === v.toLowerCase()))) {
+      toast(L("A status called " + v + " already exists", "Einen Status „" + v + "“ gibt es schon")); renderSettings(); return;
+    }
+    if (field === "closed" && v && !statusDefs.some((y) => y.id !== id && !y.closed)) { toast(L("At least one status must stay open.", "Mindestens ein Status muss offen bleiben.")); renderSettings(); return; }
+    if (field === "color" && !STATUS_COLORS.includes(v)) return;
+    if (x[field] === v) return;
+    saveStatusList(statusDefs.map((y) => (y.id === id ? { ...y, [field]: v } : y)));
+  }
+  function moveStatus(id, dir) {
+    const list = statusDefs.slice(), i = list.findIndex((x) => x.id === id), j = i + dir;
+    if (i < 0 || j < 0 || j >= list.length) return;
+    [list[i], list[j]] = [list[j], list[i]];
+    saveStatusList(list);
+  }
+  function addStatus() {
+    const inp = $("newSt"), name = inp.value.trim();
+    if (!name) { inp.focus(); return; }
+    if (statusDefs.some((y) => [y.en, y.de].some((nm) => nm && nm.toLowerCase() === name.toLowerCase()))) { toast(L("A status called " + name + " already exists", "Einen Status „" + name + "“ gibt es schon")); return; }
+    if (statusDefs.length >= 30) { toast(L("At most 30 statuses.", "Höchstens 30 Status.")); return; }
+    const x = { id: "st-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), en: name, de: name, color: "blue", closed: false, row: name };
+    const at = statusDefs.findIndex((y) => y.closed), list = statusDefs.slice();
+    list.splice(at < 0 ? list.length : at, 0, x);   // new statuses go before the closed ones
+    saveStatusList(list, L("Status " + name + " added. Set its German name, colour and card row below.", "Status " + name + " hinzugefügt. Deutschen Namen, Farbe und Kachelzeile unten festlegen."));
+    inp.value = "";
+  }
+  async function removeStatus(id) {
+    const x = stDef(id); if (!x) return;
+    if (!x.closed && !statusDefs.some((y) => y.id !== id && !y.closed)) { toast(L("At least one status must stay open.", "Mindestens ein Status muss offen bleiben.")); return; }
+    const used = items.filter((i) => i.status === id);
+    const to = used.length ? ($("stMoveTo") || {}).value : "";
+    if (used.length && !stDef(to)) return;
+    stArmed = null;
+    try {
+      if (cfgStore.deleteStatus) await cfgStore.deleteStatus(id, to);   // the server moves the items and logs it
+      else {
+        for (const it of used) {
+          const { id: iid, ...rest } = it;
+          await store.saveItem(iid, { ...rest, status: to, updatedAt: Date.now(), updatedBy: me || "" });
+          await writeLog("status", it, [{ field: "status", from: id, to }]);
+        }
+        await cfgStore.saveStatuses(statusDefs.filter((y) => y.id !== id), { ...statusRetired, [id]: { en: x.en, de: x.de } });
+      }
+      toast(L("Status " + x.en + " removed", "Status " + stLabel(id) + " entfernt") + (used.length ? L(", " + nItems(used.length) + " moved to " + stLabel(to), ", " + nItems(used.length) + " nach " + stLabel(to) + " verschoben") : ""));
+    } catch (err) { toast(errText(err)); }
+    renderSettings();
+  }
+
   async function moveCat(key, dir) {
     const list = catDocs.slice(), i = list.findIndex((d) => d.id === key), j = i + dir;
     if (i < 0 || j < 0 || j >= list.length) return;
@@ -1666,7 +1854,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
     const day = todayStr();
     if (kind === "items") {
       const rows = [[L("No.", "Nr."), FIELD.title, FIELD.status, FIELD.prio, FIELD.company, FIELD.category, FIELD.due, FIELD.notes, FIELD.attachments, L("Created", "Angelegt"), L("Last changed", "Zuletzt geändert")]];
-      [...items].sort((a, b) => (a.num || Infinity) - (b.num || Infinity)).forEach((i) => rows.push([numText(i), i.title, STATUS[i.status], PRIO[i.prio], i.company, i.category, dueText(i) || L("Open end", "Offenes Ende"), i.notes, attNames(i.attachments), stamp(i.createdAt), stamp(i.updatedAt)]));
+      [...items].sort((a, b) => (a.num || Infinity) - (b.num || Infinity)).forEach((i) => rows.push([numText(i), i.title, stLabel(i.status), PRIO[i.prio], i.company, i.category, dueText(i) || L("Open end", "Offenes Ende"), i.notes, attNames(i.attachments), stamp(i.createdAt), stamp(i.updatedAt)]));
       return saveFile("trackerapp-items-" + day + ".csv", csv(rows));
     }
     if (kind === "log") {
@@ -1676,7 +1864,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
         l.changes.map((c) => (FIELD[c.field] || c.field) + ": " + (l.action === "created" ? showVal(c.field, c.to) : showVal(c.field, c.from) + " -> " + showVal(c.field, c.to))).join(" | ")]));
       return saveFile("trackerapp-changelog-" + day + ".csv", csv(rows));
     }
-    const all = { exportedAt: new Date().toISOString(), items, log: logs, cards: cards(), categories: catDocs, companies };
+    const all = { exportedAt: new Date().toISOString(), items, log: logs, cards: cards(), categories: catDocs, companies, statuses: statusDefs, statusRetired };
     return saveFile("trackerapp-backup-" + day + ".json", JSON.stringify(all, null, 2));
   }
 
@@ -1775,7 +1963,10 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
     const it = id ? items.find((i) => i.id === id) : null;
     $("dlgTitle").textContent = it ? (canWrite ? L("Edit item", "Eintrag bearbeiten") : L("Item", "Eintrag")) + (it.num ? " " + it.num : "") : L("New item", "Neuer Eintrag");
     $("fTitle").value = it ? it.title : "";
-    $("fStatus").value = it ? it.status : "open";
+    const fs = $("fStatus");
+    fs.replaceChildren(...statusDefs.map((x) => new Option(STATUS[x.id], x.id)));
+    if (it && !stDef(it.status)) fs.append(new Option(stLabel(it.status), it.status));   // a status that was removed meanwhile
+    fs.value = it ? it.status : firstOpen();
     $("fPrio").value = it ? it.prio : "med";
     fillCompanySelects();
     if (it && it.company && !companies.includes(it.company)) $("fCompany").append(new Option(it.company, it.company));   // keep a removed company on old items
@@ -2032,7 +2223,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
   }
 
   async function setStatus(id, to, btn) {
-    const it = items.find((i) => i.id === id); if (!it || !canWrite || !STATUS[to] || to === it.status) return;
+    const it = items.find((i) => i.id === id); if (!it || !canWrite || !stDef(to) || to === it.status) return;
     btn.disabled = true;
     try {
       const { id: _, ...rest } = it;
@@ -2263,7 +2454,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
   function setLang(l, rerender) {
     lang = l === "de" ? "de" : "en";
     const i = lang === "de" ? 1 : 0;
-    Object.keys(LABELS.status).forEach((k) => { STATUS[k] = LABELS.status[k][i]; });
+    labelStatuses(); fillStatusSelects();
     Object.keys(LABELS.prio).forEach((k) => { PRIO[k] = LABELS.prio[k][i]; });
     Object.keys(LABELS.field).forEach((k) => { FIELD[k] = LABELS.field[k][i]; });
     Object.keys(LABELS.role).forEach((k) => { ROLE[k] = LABELS.role[k][i]; });
@@ -2305,7 +2496,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("acctMenu").hidden) { toggleAcct(false); $("acctBtn").focus(); } });
   $("gearBtn").addEventListener("click", () => openSettings());
   $("setClose").addEventListener("click", () => $("setDlg").close());
-  document.querySelectorAll("#setDlg .tab").forEach((t) => t.addEventListener("click", () => { setTab = t.dataset.tab; cfgArmed = null; renderSettings(); }));
+  document.querySelectorAll("#setDlg .tab").forEach((t) => t.addEventListener("click", () => { setTab = t.dataset.tab; cfgArmed = null; stArmed = null; renderSettings(); }));
   ["setTheme", "setDefSort", "setDefStatus", "setShowLog", "setShowUsers", "setRemind"].forEach((id) => $(id).addEventListener("change", saveDisplay));
   ["catList2", "compList"].forEach((id) => {
     const list = $(id);
@@ -2323,6 +2514,19 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
     const rm = e.target.closest("[data-card-remove]"); if (rm) { removeCard(rm.dataset.cardRemove); return; }
     const ch = e.target.closest("[data-card-cat]"); if (ch && !ch.disabled) toggleCardCat(ch.dataset.cardCat, ch.dataset.cat);
   });
+  $("stList").addEventListener("change", (e) => {
+    const t = e.target; if (!t.dataset.stEdit) return;
+    editStatus(t.dataset.key, t.dataset.stEdit, t.type === "checkbox" ? t.checked : t.value);
+  });
+  $("stList").addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.dataset.stEdit) { e.preventDefault(); e.target.blur(); } });
+  $("stList").addEventListener("click", (e) => {
+    const mv = e.target.closest("[data-st-move]"); if (mv) { moveStatus(mv.dataset.key, +mv.dataset.stMove); return; }
+    const rm = e.target.closest("[data-st-remove]"); if (rm) { stArmed = stArmed === rm.dataset.stRemove ? null : rm.dataset.stRemove; renderSettings(); return; }
+    const ok = e.target.closest("[data-st-confirm]"); if (ok) { removeStatus(ok.dataset.stConfirm); return; }
+    if (e.target.closest("[data-st-cancel]")) { stArmed = null; renderSettings(); }
+  });
+  $("addStBtn").addEventListener("click", addStatus);
+  $("newSt").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); addStatus(); } });
   $("addCardBtn").addEventListener("click", addCard);
   $("newCard").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); addCard(); } });
   $("addCatBtn").addEventListener("click", () => addCfg("cat"));
@@ -2336,7 +2540,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
   // ---------- storage ----------
   function useLocal() {
     const K = "trackerapp.local";
-    let st = { items: {}, log: [], cats: {}, companies: null, cards: null };
+    let st = { items: {}, log: [], cats: {}, companies: null, cards: null, statuses: null };
     try { st = Object.assign(st, JSON.parse(localStorage.getItem(K) || "{}")); } catch (_) {}
     if (!st.cats || typeof st.cats !== "object") st.cats = {};
     const flush = () => { try { localStorage.setItem(K, JSON.stringify(st)); } catch (_) {} };
@@ -2346,6 +2550,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
       setCatDocs(Object.entries(st.cats).map(([id, d]) => ({ id, ...d })));
       setCompanies(st.companies);
       setCards(st.cards);
+      setStatusDefs(st.statuses && st.statuses.list, st.statuses && st.statuses.retired);
       render();
       setTimeout(fillNums, 0);
     };
@@ -2354,6 +2559,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
       async deleteCategory(id) { delete st.cats[id]; flush(); sync(); },
       async saveCompanies(list) { st.companies = list; flush(); sync(); },
       async saveCards(list) { st.cards = list; flush(); sync(); },
+      async saveStatuses(list, retired) { st.statuses = { list, retired }; flush(); sync(); },
     };
     // Local test sign-in: who you are while testing roles before publishing
     try { const u = localStorage.getItem("trackerapp.localUser"); if (u !== null) localUser = ["admin", "member", "readonly", ""].includes(u) ? u : "admin"; } catch (_) {}
@@ -2407,6 +2613,8 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
       deleteCategory: (id) => api("DELETE", "/api/categories/" + encodeURIComponent(id)),
       saveCompanies: (list) => api("PUT", "/api/settings/companies", { list }),
       saveCards: (list) => api("PUT", "/api/settings/cards", { list }),
+      saveStatuses: (list) => api("PUT", "/api/settings/statuses", { list }),
+      deleteStatus: (id, to) => api("POST", "/api/statuses/" + encodeURIComponent(id) + "/delete", { to }),
     };
     usersStore = {
       setRole: (id, r) => api("PUT", "/api/users/" + encodeURIComponent(id) + "/role", { role: r }),
@@ -2423,6 +2631,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
       if (st.categories) setCatDocs(st.categories);
       if ("companies" in st) setCompanies(st.companies);
       if ("cards" in st) setCards(st.cards);
+      if ("statuses" in st) setStatusDefs(st.statuses, st.statusRetired);
       if (first && st.prefs && !prefsTouched) loadPrefs(st.prefs);
       first = false;
       render(); renderSettings();
@@ -2512,13 +2721,19 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
       items = snap.docs.filter((d) => d.exists).map((d) => cleanItem(d.id, d.data() || {})); settle(snap); render();
       if (!snap.metadata.fromCache) setTimeout(fillNums, 300);
     }, fail);
-    const catsCol = db.collection("categories"), compDoc = db.doc("settings/companies"), cardsDoc = db.doc("settings/cards");
+    const catsCol = db.collection("categories"), compDoc = db.doc("settings/companies"), cardsDoc = db.doc("settings/cards"), statusDoc = db.doc("settings/statuses");
     cfgStore = {
       saveCategory: (id, d) => catsCol.doc(id).set(d),
       deleteCategory: (id) => catsCol.doc(id).delete(),
       saveCompanies: (list) => compDoc.set({ list, updatedAt: Date.now(), updatedBy: me || "" }),
       saveCards: (list) => cardsDoc.set({ list, updatedAt: Date.now(), updatedBy: me || "" }),
+      saveStatuses: (list, retired) => statusDoc.set({ list, retired: retired || {}, updatedAt: Date.now(), updatedBy: me || "" }),
     };
+    statusDoc.onSnapshot((snap) => {
+      const d = snap.exists ? snap.data() || {} : {};
+      setStatusDefs(d.list, d.retired);
+      render(); renderSettings();
+    }, () => {});
     cardsDoc.onSnapshot((snap) => {
       setCards(snap.exists ? (snap.data() || {}).list : null);
       render(); renderSettings();

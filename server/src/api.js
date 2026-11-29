@@ -1,14 +1,14 @@
 // REST API under /api. Every route needs a signed-in person; the role decides what they may change.
 import { config } from "./config.js";
-import { q, tx, notify } from "./db.js";
+import { q, tx, notify, pool } from "./db.js";
 import { accountUrl } from "./auth.js";
 import { cleanNotesHtml } from "./sanitize.js";
 import { cleanRep, DATE_RE, TIME_RE } from "./schedule.js";
 import { eventsRoute, closeUser } from "./events.js";
 import { filesRoutes } from "./files.js";
+import { cleanStatusList, loadStatuses, saveStatuses, firstOpen, STATUS_ID_RE } from "./statuses.js";
 
 const RANK = { readonly: 0, member: 1, admin: 2 };
-const STATUSES = ["open", "backlog", "started", "doing", "done"];
 const PRIOS = ["asap", "vhigh", "high", "med", "low"];
 const err = (statusCode, code, message) => Object.assign(new Error(message || code), { statusCode, code });
 export function requireRole(req, role) {
@@ -35,9 +35,10 @@ async function cleanItemInput(b) {
   const title = cleanText(b.title, 200);
   if (!title) throw err(400, "title_required", "Enter an item subject");
   const rep = cleanRep(b.rep);
+  const { list: statuses } = await loadStatuses(pool);
   const out = {
     title,
-    status: STATUSES.includes(b.status) ? b.status : "open",
+    status: statuses.some((x) => x.id === b.status) ? b.status : firstOpen(statuses),
     prio: PRIOS.includes(b.prio) ? b.prio : "med",
     company: cleanText(b.company, 60),
     category: cleanText(b.category, 60),
@@ -112,6 +113,8 @@ export async function apiRoutes(app) {
       const st = Object.fromEntries((await q("select key, value from settings where key in ('companies', 'cards')")).rows.map((r) => [r.key, r.value]));
       out.companies = st.companies ? st.companies.list : null;
       out.cards = st.cards ? st.cards.list : null;
+      const sts = await loadStatuses(pool);
+      out.statuses = sts.list; out.statusRetired = sts.retired;
     }
     if (want("users")) out.users = (await q("select * from users where active order by name")).rows.map(userOut);
     if (want("prefs")) out.prefs = ((await q("select prefs from user_prefs where user_id = $1", [req.user.id])).rows[0] || {}).prefs || null;
@@ -223,6 +226,56 @@ export async function apiRoutes(app) {
              on conflict (key) do update set value = excluded.value, updated_at = now(), updated_by = excluded.updated_by`, [JSON.stringify({ list }), req.user.id]);
     notify("config");
     return { ok: true };
+  });
+
+  // ---------- statuses (Admins) ----------
+  // Name, colour, closed, card row and order. A status that items still use can only go through the delete route below.
+  app.put("/settings/statuses", async (req) => {
+    requireRole(req, "admin");
+    const list = cleanStatusList(req.body && req.body.list);
+    if (!list) throw err(400, "bad_statuses", "Keep at least one open status");
+    await tx(async (c) => {
+      await c.query("select pg_advisory_xact_lock(727276)");
+      const cur = await loadStatuses(c);
+      const gone = cur.list.filter((x) => !list.some((y) => y.id === x.id));
+      if (gone.length) {
+        const used = (await c.query("select distinct status from items where status = any($1::text[])", [gone.map((x) => x.id)])).rows;
+        if (used.length) throw err(409, "status_in_use", "Items still have this status; remove it with Move and remove");
+      }
+      const retired = { ...cur.retired };
+      gone.forEach((x) => { retired[x.id] = { en: x.en, de: x.de }; });
+      list.forEach((x) => { delete retired[x.id]; });
+      await saveStatuses(c, list, retired, req.user.id);
+    });
+    notify("config");
+    return { ok: true };
+  });
+
+  // Remove a status and move its items to another one, with a change log entry per item
+  app.post("/statuses/:id/delete", async (req) => {
+    requireRole(req, "admin");
+    const id = String(req.params.id), to = String((req.body && req.body.to) || "");
+    if (!STATUS_ID_RE.test(id)) throw err(400, "bad_id");
+    const moved = await tx(async (c) => {
+      await c.query("select pg_advisory_xact_lock(727276)");
+      const cur = await loadStatuses(c);
+      const gone = cur.list.find((x) => x.id === id);
+      if (!gone) throw err(404, "not_found");
+      const list = cur.list.filter((x) => x.id !== id);
+      if (!list.some((x) => !x.closed)) throw err(409, "last_open_status", "Keep at least one open status");
+      const rows = (await c.query("select id, title from items where status = $1 for update", [id])).rows;
+      if (rows.length && !list.some((x) => x.id === to)) throw err(400, "bad_target", "Choose the status its items move to");
+      for (const r of rows) {
+        await c.query("update items set status = $2, updated_at = now(), updated_by = $3 where id = $1", [r.id, to, req.user.id]);
+        await c.query("insert into change_log (action, item_id, item_title, by_user, changes) values ('status', $1, $2, $3, $4)",
+          [r.id, r.title, req.user.id, JSON.stringify([{ field: "status", from: id, to }])]);
+      }
+      await saveStatuses(c, list, { ...cur.retired, [id]: { en: gone.en, de: gone.de } }, req.user.id);
+      return rows.length;
+    });
+    notify("config");
+    if (moved) { notify("items"); notify("log"); }
+    return { ok: true, moved };
   });
 
   // ---------- users (Admins) ----------

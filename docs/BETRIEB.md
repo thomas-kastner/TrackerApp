@@ -59,6 +59,10 @@ Selbstregistrierung ist aus. Passwortregel: mindestens 12 Zeichen, nicht der Ben
 
 Kategorien ordnen die Einträge (Einstellungen → **Kategorien**). Kacheln sind davon getrennt (Einstellungen → **Kacheln**): Jede Kachel hat einen eigenen Titel, eine Position und zeigt die Einträge der angehakten Kategorien. Eine Kategorie kann auf mehreren Kacheln oder auf keiner liegen. Solange keine Kacheln eingerichtet sind, hat jede Kategorie automatisch ihre eigene.
 
+## Status
+
+Admins legen die Status unter Einstellungen → **Status** fest: Name (englisch und deutsch), Reihenfolge, Farbe, „Abgeschlossen (wie Erledigt)“ und die Kachelzeile. Abgeschlossene Einträge sind nie überfällig, bekommen keine Erinnerungen, werden durchgestrichen und können gelöscht werden. Status mit derselben Kachelzeile werden auf den Übersichtskacheln zusammengezählt, ohne Kachelzeile erscheinen sie dort nicht. Ein Status, den noch Einträge haben, wird mit „Verschieben und entfernen“ gelöscht: Seine Einträge bekommen den gewählten Status, mit je einem Protokolleintrag. Mindestens ein offener Status bleibt immer.
+
 ## Eintragsnummern
 
 Jeder Eintrag hat eine eindeutige 5-stellige Nummer (10001–99999). Der Server vergibt sie beim Anlegen: immer die kleinste freie Nummer, Lücken durch gelöschte Einträge werden also zuerst wieder belegt. Beim Update auf diese Version werden vorhandene Einträge einmalig in der Reihenfolge ihres Anlegens durchnummeriert. Beim Import bleibt eine Nummer aus der Exportdatei erhalten, wenn sie noch frei ist; sonst bekommt der Eintrag die nächste freie.

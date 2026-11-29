@@ -1,7 +1,8 @@
 // Background work: reminder mails, change log retention, clean-up of sessions and unused files
 import nodemailer from "nodemailer";
 import { config } from "./config.js";
-import { q } from "./db.js";
+import { q, pool } from "./db.js";
+import { loadStatuses, closedIds } from "./statuses.js";
 import { itemOut } from "./api.js";
 import { nextDue, ymd } from "./schedule.js";
 import { removeOrphanFiles } from "./files.js";
@@ -11,12 +12,13 @@ const hhmm = (d) => `${p2(d.getHours())}:${p2(d.getMinutes())}`;
 
 async function sendReminders(log, mailer) {
   const now = new Date(), leadMs = config.reminderLeadMinutes * 60e3;
-  // Reminders go to the person who created the item
+  // Reminders go to the person who created the item; items in a closed status (like Done) get none
+  const closed = closedIds((await loadStatuses(pool)).list);
   const rows = (await q(`select i.*, u.email, u.name as uname, p.prefs
                            from items i
                            join users u on u.id = i.created_by and u.active and u.email <> ''
                            left join user_prefs p on p.user_id = u.id
-                          where i.status <> 'done' and (i.due is not null or i.rep is not null)`)).rows;
+                          where not (i.status = any($1::text[])) and (i.due is not null or i.rep is not null)`, [closed])).rows;
   for (const row of rows) {
     const prefs = row.prefs || {}, display = prefs.display || {};
     if (display.noReminders === true) continue;

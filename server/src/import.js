@@ -11,6 +11,7 @@ import path from "node:path";
 import { q, tx, pool, migrate } from "./db.js";
 import { cleanNotesHtml } from "./sanitize.js";
 import { cleanRep, DATE_RE, TIME_RE } from "./schedule.js";
+import { cleanStatusList, loadStatuses, saveStatuses, firstOpen } from "./statuses.js";
 
 const args = process.argv.slice(2);
 const file = args.find((a) => !a.startsWith("--"));
@@ -18,7 +19,7 @@ const replace = args.includes("--replace");
 if (!file) { console.error("Usage: node src/import.js <export.json> [--replace]"); process.exit(2); }
 
 const str = (v, max) => (typeof v === "string" ? v : "").slice(0, max);
-const STATUSES = ["open", "backlog", "started", "doing", "done"], PRIOS = ["asap", "vhigh", "high", "med", "low"];
+const PRIOS = ["asap", "vhigh", "high", "med", "low"];
 const ts = (ms) => new Date(+ms > 0 ? +ms : Date.now());
 
 await migrate(new URL("../migrations", import.meta.url).pathname);
@@ -54,8 +55,16 @@ await tx(async (c) => {
   await c.query("select pg_advisory_xact_lock(727275)");   // same lock as new items, so numbers stay unique
   if (replace) {
     await c.query("delete from change_log"); await c.query("delete from items"); await c.query("delete from categories");
-    await c.query("delete from settings where key in ('companies', 'cards')");
+    await c.query("delete from settings where key in ('companies', 'cards', 'statuses')");
   }
+  // Statuses from the export: taken over with --replace or when none are set up here yet
+  const own = (await c.query("select 1 from settings where key = 'statuses'")).rowCount;
+  const incomingStatuses = cleanStatusList(data.statuses);
+  if (incomingStatuses && (replace || !own)) {
+    await saveStatuses(c, incomingStatuses, data.statusRetired && typeof data.statusRetired === "object" ? data.statusRetired : {}, null);
+    stats.statuses = incomingStatuses.length;
+  }
+  const statusList = (await loadStatuses(c)).list;
   for (const cat of Array.isArray(data.categories) ? data.categories : []) {
     const id = str(cat.id, 80).replace(/[^A-Za-z0-9_-]/g, "-") || "cat-" + Math.random().toString(36).slice(2, 8), name = str(cat.name, 60).trim();
     if (!name) continue;
@@ -96,7 +105,7 @@ await tx(async (c) => {
     const rep = cleanRep(it.rep);
     const r = await c.query(`insert into items (id, title, status, prio, company, category, due, due_time, rep, notes, notes_html, attachments, created_at, updated_at, num)
                              values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) on conflict do nothing`, [
-      id, str(it.title, 200).trim() || "(untitled)", STATUSES.includes(it.status) ? it.status : "open", PRIOS.includes(it.prio) ? it.prio : "med",
+      id, str(it.title, 200).trim() || "(untitled)", statusList.some((x) => x.id === it.status) ? it.status : firstOpen(statusList), PRIOS.includes(it.prio) ? it.prio : "med",
       str(it.company, 60), str(it.category, 60), !rep && DATE_RE.test(it.due || "") ? it.due : null, !rep && TIME_RE.test(it.dueTime || "") ? it.dueTime : "",
       rep ? JSON.stringify(rep) : null, str(it.notes, 20000), html,
       JSON.stringify(atts.map((a) => ({ id: a.id, name: str(a.name, 200), size: +a.size || 0, type: str(a.type, 100) }))), ts(it.createdAt), ts(it.updatedAt), nums.get(id),
