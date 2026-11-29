@@ -171,6 +171,22 @@ section > h2 small { font-size: 0.8125rem; font-weight: 400; color: var(--muted)
 }
 .toolbar input:focus, .toolbar select:focus, .field :is(input, select, textarea):focus { outline: 0; border-color: var(--teal); box-shadow: var(--focus); }
 .toolbar .grow { flex: 1 1 220px; }
+.toolbar.sortbar { gap: 6px; padding-top: 8px; padding-bottom: 8px; }
+.sortbar .lbl { color: var(--muted); font-size: 0.8125rem; font-weight: 600; margin-right: 2px; }
+.sortbar .hint { color: var(--muted); font-size: 0.75rem; margin-left: auto; }
+.sortlv { display: inline-flex; align-items: stretch; border: 1px solid var(--line); border-radius: var(--radius-chip); background: var(--card); overflow: hidden; }
+.sortlv button { border: 0; background: transparent; color: inherit; font: inherit; font-size: 0.8125rem; padding: 0.25rem 0.55rem; cursor: pointer; white-space: nowrap; }
+.sortlv button + button { border-left: 1px solid var(--line); padding: 0.25rem 0.45rem; color: var(--muted); }
+.sortlv button:hover { background: var(--tert); }
+.sortlv button:focus-visible, .thsort:focus-visible { outline: 2px solid var(--teal); outline-offset: -2px; }
+.sortlv .n, .thsort .n { font-weight: 700; color: var(--teal-text); }
+.sortlv .n { margin-right: 5px; }
+.sortbar select { font-size: 0.8125rem; padding-top: 0.2rem; padding-bottom: 0.2rem; }
+.thsort { border: 0; background: none; padding: 0; margin: 0; font: inherit; color: inherit; cursor: pointer; display: inline-flex; gap: 4px; align-items: center; white-space: nowrap; }
+.thsort:hover { color: var(--heading); }
+.thsort .ind { font-size: 0.75rem; color: var(--teal-text); }
+th[aria-sort] .thsort, .thsort.on { color: var(--heading); }
+@media (max-width: 640px) { .sortbar .hint { display: none; } }
 .scroll { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; }
 th, td { padding: 0.55rem 0.75rem; text-align: left; vertical-align: middle; border-bottom: 1px solid var(--sec-bg); }
@@ -428,18 +444,11 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
           </select>
           <select id="cat" aria-label="Category" data-de-aria="Kategorie"><option value="">All categories</option></select>
           <select id="comp" aria-label="Company" data-de-aria="Firma"><option value="">All companies</option></select>
-          <select id="sort" aria-label="Sort" data-de-aria="Sortierung">
-            <option value="due" data-de="Nach Fälligkeit">Sort by due date</option>
-            <option value="prio" data-de="Nach Priorität">Sort by priority</option>
-            <option value="new" data-de="Neueste zuerst">Newest first</option>
-            <option value="upd" data-de="Zuletzt geändert">Recently changed</option>
-            <option value="title" data-de="Nach Betreff">Sort by title</option>
-            <option value="num" data-de="Nach Nummer">Sort by number</option>
-          </select>
         </div>
+        <div class="toolbar sortbar" id="sortBar" role="group" aria-label="Sort order" data-de-aria="Sortierreihenfolge"></div>
         <div class="scroll">
           <table>
-            <thead><tr><th data-de="Nr.">No.</th><th>Status</th><th data-de="Eintrag">Item</th><th data-de="Priorität">Priority</th><th class="hide-sm" data-de="Firma">Company</th><th class="hide-sm" data-de="Kategorie">Category</th><th data-de="Fällig">Due</th><th><span class="sr" data-de="Aktionen">Actions</span></th></tr></thead>
+            <thead id="itHead"></thead>
             <tbody id="rows"></tbody>
           </table>
         </div>
@@ -1051,16 +1060,31 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
       if (q && !((i.num || "") + " " + i.title + " " + i.notes + " " + i.category + " " + i.company).toLowerCase().includes(q)) return false;
       return true;
     });
-    const sort = $("sort").value;
-    const nd = new Map(list.map((i) => { const d = nextDue(i); return [i.id, d ? d.getTime() : Infinity]; }));
-    const byDue = (a, b) => (nd.get(a.id) === nd.get(b.id) ? 0 : nd.get(a.id) < nd.get(b.id) ? -1 : 1);
-    list.sort((a, b) =>
-      sort === "prio" ? PRIO_RANK[a.prio] - PRIO_RANK[b.prio] || byDue(a, b)
-      : sort === "new" ? b.createdAt - a.createdAt
-      : sort === "upd" ? b.updatedAt - a.updatedAt
-      : sort === "title" ? a.title.localeCompare(b.title)
-      : sort === "num" ? (a.num || Infinity) - (b.num || Infinity)
-      : byDue(a, b) || PRIO_RANK[a.prio] - PRIO_RANK[b.prio]);
+    renderSortUi();
+    const nd = new Map(list.map((i) => { const d = nextDue(i); return [i.id, d ? d.getTime() : null]; }));
+    const coll = new Intl.Collator(lang, { sensitivity: "base", numeric: true });
+    const val = (i, k) =>
+      k === "num" ? i.num || null
+      : k === "status" ? STATUS_RANK[i.status] ?? null
+      : k === "title" ? i.title || null
+      : k === "prio" ? PRIO_RANK[i.prio] ?? null
+      : k === "company" ? i.company || null
+      : k === "category" ? i.category || null
+      : k === "due" ? nd.get(i.id)
+      : k === "created" ? i.createdAt || null
+      : k === "updated" ? i.updatedAt || null : null;
+    // Each sort level in turn; empty values (no number, no company, open end ...) always go last
+    list.sort((a, b) => {
+      for (const { k, d } of sortLv) {
+        const x = val(a, k), y = val(b, k);
+        if (x === y) continue;
+        if (x == null) return 1;
+        if (y == null) return -1;
+        const c = typeof x === "string" || typeof y === "string" ? coll.compare(String(x), String(y)) : x - y;
+        if (c) return c * d;
+      }
+      return (a.num || Infinity) - (b.num || Infinity) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+    });
     $("itCount").textContent = L(list.length + " of " + items.length + " shown", list.length + " von " + items.length + " angezeigt");
 
     const tb = $("rows");
@@ -1105,6 +1129,85 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
       tr.append(el("td", "num mono", numText(it)), c0, t, pr, comp, cat, due, act);
       return tr;
     }));
+  }
+
+  // ---------- multi-column sort ----------
+  // The sort is an ordered list of levels {k: column, d: 1 ascending | -1 descending},
+  // stored per card as "due:a,prio:a". The old single presets still load.
+  const STATUS_RANK = { open: 0, backlog: 1, started: 2, doing: 3, done: 4 };
+  const SORT_COLS = ["num", "status", "title", "prio", "company", "category", "due", "created", "updated"];
+  const SORT_PRESET = { due: "due:a,prio:a", prio: "prio:a,due:a", new: "created:d", upd: "updated:d", title: "title:a", num: "num:a" };
+  const HEAD_COLS = ["num", "status", "title", "prio", "company", "category", "due"];   // the table's columns, in order
+  const colName = (k) => ({
+    num: L("No.", "Nr."), status: "Status", title: L("Item", "Eintrag"), prio: L("Priority", "Priorität"),
+    company: L("Company", "Firma"), category: L("Category", "Kategorie"), due: L("Due", "Fällig"),
+    created: L("Created", "Angelegt"), updated: L("Changed", "Geändert"),
+  })[k];
+  const firstDir = (k) => (k === "created" || k === "updated" ? -1 : 1);   // dates of change: newest first
+  function parseSort(v) {
+    const out = [];
+    String(SORT_PRESET[v] || v || "").split(",").forEach((p) => {
+      const [k, d] = p.split(":");
+      if (SORT_COLS.includes(k) && !out.some((x) => x.k === k)) out.push({ k, d: d === "d" ? -1 : 1 });
+    });
+    return out;
+  }
+  const sortStr = (lv) => lv.map((x) => x.k + ":" + (x.d < 0 ? "d" : "a")).join(",");
+  let sortLv = parseSort("due");
+
+  function renderSortUi() {
+    const arrow = (d) => (d < 0 ? "↓" : "↑");
+    const dirName = (d) => (d < 0 ? L("descending", "absteigend") : L("ascending", "aufsteigend"));
+    const bar = $("sortBar");
+    const parts = [el("span", "lbl", L("Sort:", "Sortieren:"))];
+    sortLv.forEach((x, n) => {
+      const g = el("span", "sortlv");
+      const flip = el("button"); flip.type = "button"; flip.dataset.sortFlip = x.k;
+      flip.append(el("span", "n", String(n + 1)), document.createTextNode(colName(x.k) + " " + arrow(x.d)));
+      flip.title = L("Click to reverse", "Klicken zum Umkehren");
+      flip.setAttribute("aria-label", (n + 1) + ". " + colName(x.k) + ", " + dirName(x.d) + ". " + flip.title);
+      g.append(flip);
+      if (sortLv.length > 1) {
+        const del = el("button", null, "×"); del.type = "button"; del.dataset.sortDel = x.k;
+        del.title = L("Remove ", "Entfernen: ") + colName(x.k); del.setAttribute("aria-label", del.title);
+        g.append(del);
+      }
+      parts.push(g);
+    });
+    const free = SORT_COLS.filter((k) => !sortLv.some((x) => x.k === k));
+    if (free.length) {
+      const add = el("select"); add.id = "sortAdd"; add.setAttribute("aria-label", L("Add a sort level", "Sortierebene hinzufügen"));
+      add.append(new Option(L("+ then by …", "+ dann nach …"), ""), ...free.map((k) => new Option(colName(k), k)));
+      parts.push(add);
+    }
+    parts.push(el("span", "hint", L("Click a column title to sort, Shift+click to add it", "Spaltentitel klicken zum Sortieren, Umschalt+Klick zum Hinzufügen")));
+    bar.replaceChildren(...parts);
+
+    const tr = el("tr");
+    HEAD_COLS.forEach((k) => {
+      const th = el("th", k === "company" || k === "category" ? "hide-sm" : null);
+      const n = sortLv.findIndex((x) => x.k === k), lv = sortLv[n];
+      const b = el("button", "thsort" + (lv ? " on" : "")); b.type = "button"; b.dataset.sortCol = k;
+      b.append(document.createTextNode(colName(k)));
+      if (lv) {
+        b.append(el("span", "ind", arrow(lv.d)));
+        if (sortLv.length > 1) b.append(el("span", "n", String(n + 1)));
+        if (n === 0) th.setAttribute("aria-sort", lv.d < 0 ? "descending" : "ascending");
+      }
+      b.title = L("Sort by ", "Sortieren nach ") + colName(k) + L(" (Shift+click: add as next level)", " (Umschalt+Klick: als nächste Ebene hinzufügen)");
+      th.append(b); tr.append(th);
+    });
+    const act = el("th"); act.append(el("span", "sr", L("Actions", "Aktionen"))); tr.append(act);
+    $("itHead").replaceChildren(tr);
+  }
+  function setSort(lv) {
+    sortLv = lv.length ? lv : parseSort("due");
+    remember(); prefsTouched = true; renderItems(); savePrefs();
+  }
+  function sortByColumn(k, addLevel) {
+    const has = sortLv.find((x) => x.k === k);
+    if (addLevel) setSort(has ? sortLv.map((x) => (x.k === k ? { k, d: -x.d } : x)) : [...sortLv, { k, d: firstDir(k) }]);
+    else setSort(sortLv.length === 1 && has ? [{ k, d: -has.d }] : [{ k, d: firstDir(k) }]);
   }
 
   // ---------- change log ----------
@@ -2030,9 +2133,21 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
     prefCat = $("cat").value; applyCard(); prefs.last = cardKey(); prefsTouched = true;
     renderItems(); savePrefs();
   });
-  ["statusF", "comp", "sort"].forEach((id) => $(id).addEventListener("input", () => {
+  ["statusF", "comp"].forEach((id) => $(id).addEventListener("input", () => {
     remember(); prefsTouched = true; renderItems(); savePrefs();
   }));
+  $("sortBar").addEventListener("click", (e) => {
+    const f = e.target.closest("[data-sort-flip]"), d = e.target.closest("[data-sort-del]");
+    if (f) setSort(sortLv.map((x) => (x.k === f.dataset.sortFlip ? { k: x.k, d: -x.d } : x)));
+    else if (d) setSort(sortLv.filter((x) => x.k !== d.dataset.sortDel));
+  });
+  $("sortBar").addEventListener("change", (e) => {
+    if (e.target.id === "sortAdd" && e.target.value) setSort([...sortLv, { k: e.target.value, d: firstDir(e.target.value) }]);
+  });
+  $("itHead").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-sort-col]");
+    if (b) sortByColumn(b.dataset.sortCol, e.shiftKey || e.ctrlKey || e.metaKey);
+  });
   ["logItem", "logAct"].forEach((id) => $(id).addEventListener("input", () => { logLimit = LOG_PAGE; renderLog(); }));
   $("logMore").addEventListener("click", () => { logLimit += LOG_PAGE; renderLog(); });
   presetDelRange();
@@ -2076,17 +2191,19 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
     const c = prefs.cards[cardKey()] || {}, d = prefs.display || {};
     $("statusF").value = okVal("statusF", c.status) ? c.status : okVal("statusF", d.defStatus) ? d.defStatus : "all";
     $("comp").value = okVal("comp", c.comp) ? c.comp : "";
-    $("sort").value = okVal("sort", c.sort) ? c.sort : okVal("sort", d.defSort) ? d.defSort : "due";
+    sortLv = parseSort(c.sort);
+    if (!sortLv.length) sortLv = parseSort(d.defSort);
+    if (!sortLv.length) sortLv = parseSort("due");
   }
   function remember() {
-    prefs.cards[cardKey()] = { status: $("statusF").value, comp: $("comp").value, sort: $("sort").value };
+    prefs.cards[cardKey()] = { status: $("statusF").value, comp: $("comp").value, sort: sortStr(sortLv) };
     prefs.last = cardKey();
   }
   function loadPrefs(p) {
     if (!p || typeof p !== "object") return;
     const cards = {};
     if (p.cards && typeof p.cards === "object") Object.entries(p.cards).slice(0, 100).forEach(([k, v]) => {
-      if (v && typeof v === "object") cards[s(k, 60)] = { status: s(v.status, 20), comp: s(v.comp, 60), sort: s(v.sort, 20) };
+      if (v && typeof v === "object") cards[s(k, 60)] = { status: s(v.status, 20), comp: s(v.comp, 60), sort: s(v.sort, 200) };
     });
     const d = p.display && typeof p.display === "object" ? p.display : {};
     const display = {
