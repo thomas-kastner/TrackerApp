@@ -1,5 +1,5 @@
 // What a report job sends: the item list as an Excel file and as an HTML table in the mail body.
-// Both use the same columns, in the same fixed order; a job can pick which ones (null = the default set).
+// Both use the same columns; a job can pick which ones and in which order (null = the default set and order).
 import ExcelJS from "exceljs";
 
 const T = {
@@ -13,7 +13,7 @@ const asDate = (v) => (v ? new Date(v + "T00:00:00Z") : null);
 const fmtDay = (v, de) => (!v ? "" : de ? v.slice(8, 10) + "." + v.slice(5, 7) + "." + v.slice(0, 4) : v);
 const firstLine = (s) => { const l = String(s || "").split("\n").find((x) => x.trim()) || ""; return l.length > 200 ? l.slice(0, 199) + "…" : l; };
 
-// The columns, in their fixed order. xl = Excel value, html = mail value; date columns get a date format in Excel.
+// The columns, in their default order. xl = Excel value, html = mail value; date columns get a date format in Excel.
 // "private" always comes with "assigned" (right after it), as in the app.
 const COLS = [
   { key: "num", width: 8, align: "right", xl: (v) => v.num },
@@ -34,15 +34,19 @@ const COLS = [
 export const COLUMN_KEYS = COLS.map((c) => c.key);
 export const DEFAULT_COLUMNS = COLUMN_KEYS.filter((k) => k !== "notes");
 
-// A job's choice → the columns to use, in the fixed order. Unknown keys are dropped; nothing left = the default.
+// A job's choice → the columns to use, in the job's order. Unknown and repeated keys are dropped;
+// "private" always sits right after "assigned" (and only with it). Nothing left = the default.
 export function cleanColumns(list) {
   if (!Array.isArray(list)) return null;
-  const want = new Set(list.map(String));
-  if (want.has("assigned")) want.add("private"); else want.delete("private");
-  const out = COLUMN_KEYS.filter((k) => want.has(k));
+  const out = [];
+  for (const k of list.map(String)) {
+    if (k === "private" || !COLUMN_KEYS.includes(k) || out.includes(k)) continue;
+    out.push(k);
+    if (k === "assigned") out.push("private");
+  }
   return out.length ? out : null;
 }
-const pick = (columns) => { const keys = cleanColumns(columns) || DEFAULT_COLUMNS; return COLS.filter((c) => keys.includes(c.key)); };
+const pick = (columns) => (cleanColumns(columns) || DEFAULT_COLUMNS).map((k) => COLS.find((c) => c.key === k));
 
 export async function itemsWorkbook(views, lang, title, columns) {
   const t = T[lang] || T.de, de = lang !== "en", cols = pick(columns);

@@ -348,6 +348,9 @@ dialog.wide { width: min(640px, calc(100vw - 32px)); }
 .assign-line { display: flex; gap: 12px; align-items: center; }
 .assign-line input:not([type]) { flex: 1 1 auto; min-width: 0; }
 .assign-line .check { flex: none; white-space: nowrap; }
+#jCols button { cursor: grab; }
+#jCols button.dragging { opacity: 0.4; cursor: grabbing; }
+#jCols button[aria-pressed="false"] { opacity: 0.7; }
 td.privcell { text-align: center; cursor: default; }
 td.privcell input { width: 1rem; height: 1rem; cursor: pointer; accent-color: var(--teal); }
 td.privcell input:disabled { cursor: default; }
@@ -777,7 +780,8 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
         </div>
         <div class="field"><span class="lbl" data-de="Spalten in Mail und Excel">Columns in the mail and Excel</span>
           <div class="cat-chips" id="jCols" role="group" aria-label="Columns in the mail and Excel" data-de-aria="Spalten in Mail und Excel"></div>
-          <small class="hint" data-de="Klicken zum An- oder Abwählen. Die Reihenfolge ist fest; „Privat“ steht immer direkt hinter „Zugewiesen an“.">Click to add or remove. The order is fixed; "Private" always comes right after "Assigned to".</small>
+          <small class="hint"><span data-de="Klicken zum An- oder Abwählen, ziehen zum Verschieben (Tastatur: Alt+← / Alt+→). Die Reihenfolge von links nach rechts gilt für Mail und Excel; „Privat“ steht immer direkt hinter „Zugewiesen an“.">Click to add or remove, drag to move (keyboard: Alt+← / Alt+→). The order from left to right is used in the mail and Excel; "Private" always comes right after "Assigned to".</span>
+            <button class="link" id="jColsReset" type="button" data-de="Standard wiederherstellen">Restore default</button></small>
         </div>
         <div class="checks">
           <label class="check"><input type="checkbox" id="jEnabled"> <span data-de="Aktiv">Active</span></label>
@@ -3058,15 +3062,46 @@ return items.filter(i => i.overdue && i.prioRank <= 2)
     ["due", L("Due", "Fällig")], ["time", L("Time", "Uhrzeit")], ["overdue", L("Overdue", "Überfällig")], ["created", L("Created", "Angelegt")], ["updated", L("Changed", "Geändert")],
   ];
   const JOB_COLS_DEFAULT = ["num", "title", "status", "prio", "company", "category", "assigned", "private", "due", "time", "overdue", "created", "updated"];
+  // Chips in the job's order: the chosen columns first (as saved), then the others in the default order.
+  // Click = on/off, drag = move; with the keyboard Alt+← / Alt+→ moves the focused chip.
   function fillJobCols(cols) {
-    const on = new Set(cols);
-    $("jCols").replaceChildren(...JOB_COLS().map(([k, name]) => {
-      const x = el("button", "", name); x.type = "button"; x.dataset.col = k;
-      x.setAttribute("aria-pressed", String(on.has(k)));
-      x.addEventListener("click", () => x.setAttribute("aria-pressed", String(x.getAttribute("aria-pressed") !== "true")));
+    const all = JOB_COLS(), on = cols.filter((k) => k !== "private" && all.some(([x]) => x === k));
+    const order = [...on, ...all.map(([k]) => k).filter((k) => !on.includes(k))];
+    $("jCols").replaceChildren(...order.map((k) => {
+      const x = el("button", "", all.find(([y]) => y === k)[1]); x.type = "button"; x.dataset.col = k; x.draggable = true;
+      x.setAttribute("aria-pressed", String(on.includes(k)));
+      x.title = L("Click: on/off · drag (or Alt+←/→): move", "Klick: an/aus · ziehen (oder Alt+←/→): verschieben");
       return x;
     }));
   }
+  let colDrag = null;
+  $("jCols").addEventListener("click", (e) => {
+    const x = e.target.closest("button[data-col]"); if (!x) return;
+    x.setAttribute("aria-pressed", String(x.getAttribute("aria-pressed") !== "true"));
+  });
+  $("jCols").addEventListener("keydown", (e) => {
+    const x = e.target.closest("button[data-col]"); if (!x || !e.altKey || !["ArrowLeft", "ArrowRight"].includes(e.key)) return;
+    e.preventDefault();
+    const to = e.key === "ArrowLeft" ? x.previousElementSibling : x.nextElementSibling?.nextElementSibling;
+    if (e.key === "ArrowLeft" && !to) return;
+    $("jCols").insertBefore(x, to || null); x.focus();
+  });
+  $("jCols").addEventListener("dragstart", (e) => {
+    colDrag = e.target.closest("button[data-col]"); if (!colDrag) return;
+    e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", colDrag.dataset.col);
+    colDrag.classList.add("dragging");
+  });
+  $("jCols").addEventListener("dragover", (e) => {
+    if (!colDrag) return;
+    e.preventDefault(); e.dataTransfer.dropEffect = "move";
+    const over = e.target.closest("button[data-col]");
+    if (!over || over === colDrag) return;
+    const r = over.getBoundingClientRect(), after = e.clientX > r.left + r.width / 2;
+    $("jCols").insertBefore(colDrag, after ? over.nextElementSibling : over);
+  });
+  $("jCols").addEventListener("drop", (e) => { if (colDrag) e.preventDefault(); });
+  $("jCols").addEventListener("dragend", () => { if (colDrag) colDrag.classList.remove("dragging"); colDrag = null; });
+  $("jColsReset").addEventListener("click", () => fillJobCols(jobsData.defaultColumns || JOB_COLS_DEFAULT));
   function jobColumns() {
     const keys = [...$("jCols").querySelectorAll('[aria-pressed="true"]')].map((x) => x.dataset.col);
     if (keys.includes("assigned")) keys.splice(keys.indexOf("assigned") + 1, 0, "private");
