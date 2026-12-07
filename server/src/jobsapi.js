@@ -4,6 +4,7 @@ import { cleanRep } from "./schedule.js";
 import { mailView, saveMail, transport, EMAIL_RE, oauthStartUrl, oauthCallback } from "./mail.js";
 import { selectItems } from "./query.js";
 import { nextRun, runJob } from "./jobrunner.js";
+import { cleanColumns, DEFAULT_COLUMNS } from "./report.js";
 
 const err = (statusCode, code, message) => Object.assign(new Error(message || code), { statusCode, code });
 const ID_RE = /^[A-Za-z0-9_-]{1,80}$/;
@@ -12,7 +13,7 @@ const ms = (d) => (d ? new Date(d).getTime() : null);
 
 const jobOut = (r) => ({
   id: r.id, name: r.name, enabled: r.enabled, action: r.action, owner: r.owner || "", schedule: r.schedule,
-  filterKind: r.filter_kind, filter: r.filter, recipients: r.recipients, subject: r.subject, lang: r.lang, sendEmpty: r.send_empty,
+  filterKind: r.filter_kind, filter: r.filter, recipients: r.recipients, subject: r.subject, lang: r.lang, sendEmpty: r.send_empty, columns: r.columns || null,
   nextRunAt: ms(r.next_run_at), lastRunAt: ms(r.last_run_at), lastStatus: r.last_status || "", lastMessage: r.last_message || "",
   updatedAt: ms(r.updated_at), updatedBy: r.updated_by || "",
 });
@@ -65,7 +66,7 @@ export async function jobsRoutes(app, { requireRole }) {
   app.get("/jobs", async (req) => {
     const jobs = (await q("select * from jobs order by lower(name), id")).rows.map(jobOut);
     const mail = await mailView();
-    return { jobs, canJs: req.user.role === "admin", mailReady: mail.source !== "none", me: req.user.id };
+    return { jobs, defaultColumns: DEFAULT_COLUMNS, canJs: req.user.role === "admin", mailReady: mail.source !== "none", me: req.user.id };
   });
 
   app.put("/jobs/:id", async (req) => {
@@ -93,14 +94,15 @@ export async function jobsRoutes(app, { requireRole }) {
     if (filterKind === "query") await selectItems("query", filter);
     const enabled = b.enabled !== false;
     const lang = b.lang === "en" ? "en" : "de";
+    const cols = cleanColumns(b.columns);   // null = the default columns
     const next = enabled ? nextRun(schedule) : null;
-    await q(`insert into jobs (id, name, enabled, owner, schedule, filter_kind, filter, recipients, subject, lang, send_empty, next_run_at, updated_by)
-             values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $4)
+    await q(`insert into jobs (id, name, enabled, owner, schedule, filter_kind, filter, recipients, subject, lang, send_empty, next_run_at, updated_by, columns)
+             values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $4, $13)
              on conflict (id) do update set name = excluded.name, enabled = excluded.enabled, schedule = excluded.schedule,
                filter_kind = excluded.filter_kind, filter = excluded.filter, recipients = excluded.recipients, subject = excluded.subject,
-               lang = excluded.lang, send_empty = excluded.send_empty, next_run_at = excluded.next_run_at,
+               lang = excluded.lang, send_empty = excluded.send_empty, next_run_at = excluded.next_run_at, columns = excluded.columns,
                updated_at = now(), updated_by = $4`,
-      [id, name, enabled, req.user.id, JSON.stringify(schedule), filterKind, filter, recipients, text(b.subject, 200), lang, !!b.sendEmpty, next]);
+      [id, name, enabled, req.user.id, JSON.stringify(schedule), filterKind, filter, recipients, text(b.subject, 200), lang, !!b.sendEmpty, next, cols ? JSON.stringify(cols) : null]);
     notify("jobs");
     return { ok: true, id, nextRunAt: ms(next) };
   });

@@ -1,75 +1,88 @@
-// The Excel file a report job attaches: one sheet, a header row with filter, overdue rows marked red
+// What a report job sends: the item list as an Excel file and as an HTML table in the mail body.
+// Both use the same columns, in the same fixed order; a job can pick which ones (null = the default set).
 import ExcelJS from "exceljs";
 
 const T = {
-  en: { sheet: "Items", num: "No.", title: "Subject", status: "Status", prio: "Priority", company: "Company", category: "Category", assigned: "Assigned to", private: "Private", due: "Due", time: "Time", overdue: "Overdue", created: "Created", updated: "Changed", yes: "yes" },
-  de: { sheet: "Einträge", num: "Nr.", title: "Betreff", status: "Status", prio: "Priorität", company: "Firma", category: "Kategorie", assigned: "Zugewiesen an", private: "Privat", due: "Fällig", time: "Uhrzeit", overdue: "Überfällig", created: "Angelegt", updated: "Geändert", yes: "ja" },
+  en: { sheet: "Items", num: "No.", title: "Subject", notes: "Notes", status: "Status", prio: "Priority", company: "Company", category: "Category", assigned: "Assigned to", private: "Private", due: "Due", time: "Time", overdue: "Overdue", created: "Created", updated: "Changed", yes: "yes" },
+  de: { sheet: "Einträge", num: "Nr.", title: "Betreff", notes: "Notizen", status: "Status", prio: "Priorität", company: "Firma", category: "Kategorie", assigned: "Zugewiesen an", private: "Privat", due: "Fällig", time: "Uhrzeit", overdue: "Überfällig", created: "Angelegt", updated: "Geändert", yes: "ja" },
 };
+
 // Private as a checkbox symbol, so it reads like the checkbox in the app
 const box = (on) => (on ? "☑" : "☐");
 const asDate = (v) => (v ? new Date(v + "T00:00:00Z") : null);
+const fmtDay = (v, de) => (!v ? "" : de ? v.slice(8, 10) + "." + v.slice(5, 7) + "." + v.slice(0, 4) : v);
+const firstLine = (s) => { const l = String(s || "").split("\n").find((x) => x.trim()) || ""; return l.length > 200 ? l.slice(0, 199) + "…" : l; };
 
-export async function itemsWorkbook(views, lang, title) {
-  const t = T[lang] || T.de, de = lang !== "en";
+// The columns, in their fixed order. xl = Excel value, html = mail value; date columns get a date format in Excel.
+// "private" always comes with "assigned" (right after it), as in the app.
+const COLS = [
+  { key: "num", width: 8, align: "right", xl: (v) => v.num },
+  { key: "title", width: 48, xl: (v) => v.title },
+  { key: "notes", width: 60, wrap: true, xl: (v) => String(v.notes || "").slice(0, 32000), html: (v) => firstLine(v.notes) },
+  { key: "status", width: 16, xl: (v, de) => (de ? v.statusNameDe : v.statusName) },
+  { key: "prio", width: 12, xl: (v, de) => (de ? v.prioNameDe : v.prioName) },
+  { key: "company", width: 16, xl: (v) => v.company },
+  { key: "category", width: 18, xl: (v) => v.category },
+  { key: "assigned", width: 30, xl: (v) => v.assigned || "" },
+  { key: "private", width: 9, align: "center", xl: (v) => box(v.private) },
+  { key: "due", width: 12, date: true, xl: (v) => asDate(v.due), html: (v, de) => fmtDay(v.due, de) },
+  { key: "time", width: 8, xl: (v) => v.dueTime || "" },
+  { key: "overdue", width: 11, xl: (v, de, t) => (v.overdue ? t.yes : "") },
+  { key: "created", width: 12, date: true, xl: (v) => asDate(v.created), html: (v, de) => fmtDay(v.created, de) },
+  { key: "updated", width: 12, date: true, xl: (v) => asDate(v.updated), html: (v, de) => fmtDay(v.updated, de) },
+];
+export const COLUMN_KEYS = COLS.map((c) => c.key);
+export const DEFAULT_COLUMNS = COLUMN_KEYS.filter((k) => k !== "notes");
+
+// A job's choice → the columns to use, in the fixed order. Unknown keys are dropped; nothing left = the default.
+export function cleanColumns(list) {
+  if (!Array.isArray(list)) return null;
+  const want = new Set(list.map(String));
+  if (want.has("assigned")) want.add("private"); else want.delete("private");
+  const out = COLUMN_KEYS.filter((k) => want.has(k));
+  return out.length ? out : null;
+}
+const pick = (columns) => { const keys = cleanColumns(columns) || DEFAULT_COLUMNS; return COLS.filter((c) => keys.includes(c.key)); };
+
+export async function itemsWorkbook(views, lang, title, columns) {
+  const t = T[lang] || T.de, de = lang !== "en", cols = pick(columns);
   const wb = new ExcelJS.Workbook();
   wb.creator = "TrackerApp"; wb.created = new Date();
   const ws = wb.addWorksheet(t.sheet, { views: [{ state: "frozen", ySplit: 1 }], properties: { defaultRowHeight: 18 } });
-  ws.columns = [
-    { header: t.num, key: "num", width: 8 },
-    { header: t.title, key: "title", width: 48 },
-    { header: t.status, key: "status", width: 16 },
-    { header: t.prio, key: "prio", width: 12 },
-    { header: t.company, key: "company", width: 16 },
-    { header: t.category, key: "category", width: 18 },
-    { header: t.assigned, key: "assigned", width: 30 },
-    { header: t.private, key: "private", width: 9, style: { alignment: { horizontal: "center" } } },
-    { header: t.due, key: "due", width: 12, style: { numFmt: de ? "dd.mm.yyyy" : "yyyy-mm-dd" } },
-    { header: t.time, key: "time", width: 8 },
-    { header: t.overdue, key: "overdue", width: 11 },
-    { header: t.created, key: "created", width: 12, style: { numFmt: de ? "dd.mm.yyyy" : "yyyy-mm-dd" } },
-    { header: t.updated, key: "updated", width: 12, style: { numFmt: de ? "dd.mm.yyyy" : "yyyy-mm-dd" } },
-  ];
+  ws.columns = cols.map((c) => {
+    const style = {};
+    if (c.date) style.numFmt = de ? "dd.mm.yyyy" : "yyyy-mm-dd";
+    if (c.align || c.wrap) style.alignment = { ...(c.align ? { horizontal: c.align } : {}), ...(c.wrap ? { wrapText: true, vertical: "top" } : {}) };
+    return { header: t[c.key], key: c.key, width: c.width, style };
+  });
   for (const v of views) {
-    const row = ws.addRow({
-      num: v.num, title: v.title, status: de ? v.statusNameDe : v.statusName, prio: de ? v.prioNameDe : v.prioName,
-      company: v.company, category: v.category, assigned: v.assigned || "", private: box(v.private), due: asDate(v.due), time: v.dueTime || "", overdue: v.overdue ? t.yes : "",
-      created: asDate(v.created), updated: asDate(v.updated),
-    });
-    if (v.overdue) row.getCell("overdue").font = { color: { argb: "FFB00020" }, bold: true };
+    const row = ws.addRow(Object.fromEntries(cols.map((c) => [c.key, c.xl(v, de, t)])));
+    if (v.overdue && cols.some((c) => c.key === "overdue")) row.getCell("overdue").font = { color: { argb: "FFB00020" }, bold: true };
   }
   const head = ws.getRow(1);
   head.font = { bold: true, color: { argb: "FFFFFFFF" } };
   head.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF0B2038" } };
-  ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: ws.columns.length } };
+  ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: cols.length } };
   if (title) wb.title = title;
   return Buffer.from(await wb.xlsx.writeBuffer());
 }
 
-// The same table as HTML for the mail body: same columns (Private right after Assigned to), same header colour, overdue marked red.
+// The same table as HTML for the mail body: same columns, same header colour, overdue marked red.
 // Inline styles only, since mail clients (Outlook) drop <style> blocks and classes.
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-const fmtDay = (v, de) => (!v ? "" : de ? v.slice(8, 10) + "." + v.slice(5, 7) + "." + v.slice(0, 4) : v);
 export const HTML_ROWS = 500;
 
-export function itemsHtml(views, lang, { intro = [], outro = [], link = "" } = {}) {
-  const t = T[lang] || T.de, de = lang !== "en";
-  const cols = [
-    ["num", t.num, "right"], ["title", t.title], ["status", t.status], ["prio", t.prio], ["company", t.company], ["category", t.category], ["assigned", t.assigned], ["private", t.private, "center"],
-    ["due", t.due], ["time", t.time], ["overdue", t.overdue], ["created", t.created], ["updated", t.updated],
-  ];
+export function itemsHtml(views, lang, { intro = [], outro = [], link = "", columns = null } = {}) {
+  const t = T[lang] || T.de, de = lang !== "en", cols = pick(columns);
   const cell = "padding:4px 8px;border:1px solid #d0d7de;vertical-align:top;";
-  const head = cols.map(([, h, a]) => `<th style="${cell}background:#0B2038;color:#fff;font-weight:bold;text-align:${a || "left"};white-space:nowrap">${esc(h)}</th>`).join("");
+  const head = cols.map((c) => `<th style="${cell}background:#0B2038;color:#fff;font-weight:bold;text-align:${c.align || "left"};white-space:nowrap">${esc(t[c.key])}</th>`).join("");
   const rows = views.slice(0, HTML_ROWS).map((v, n) => {
-    const val = {
-      num: v.num, title: v.title, status: de ? v.statusNameDe : v.statusName, prio: de ? v.prioNameDe : v.prioName,
-      company: v.company, category: v.category, assigned: v.assigned || "", private: box(v.private), due: fmtDay(v.due, de), time: v.dueTime || "", overdue: v.overdue ? t.yes : "",
-      created: fmtDay(v.created, de), updated: fmtDay(v.updated, de),
-    };
     const bg = n % 2 ? "background:#f6f8fa;" : "";
-    return "<tr>" + cols.map(([k, , a]) => {
-      const red = k === "overdue" && v.overdue ? "color:#B00020;font-weight:bold;" : "";
-      const wrap = k === "title" ? "min-width:240px;" : "white-space:nowrap;";
-      return `<td style="${cell}${bg}${red}${wrap}text-align:${a || "left"}">${esc(val[k])}</td>`;
+    return "<tr>" + cols.map((c) => {
+      const val = (c.html || c.xl)(v, de, t);
+      const red = c.key === "overdue" && v.overdue ? "color:#B00020;font-weight:bold;" : "";
+      const wrap = c.key === "title" ? "min-width:240px;" : c.key === "notes" ? "min-width:200px;max-width:420px;" : "white-space:nowrap;";
+      return `<td style="${cell}${bg}${red}${wrap}text-align:${c.align || "left"}">${esc(val)}</td>`;
     }).join("") + "</tr>";
   }).join("\n");
   const p = (x) => `<p style="margin:0 0 10px">${esc(x)}</p>`;

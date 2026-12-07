@@ -775,6 +775,10 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
           <details class="qhelp"><summary data-de="Syntax">Syntax</summary><pre id="jHelp"></pre></details>
           <pre class="job-prev" id="jPrev"></pre>
         </div>
+        <div class="field"><span class="lbl" data-de="Spalten in Mail und Excel">Columns in the mail and Excel</span>
+          <div class="cat-chips" id="jCols" role="group" aria-label="Columns in the mail and Excel" data-de-aria="Spalten in Mail und Excel"></div>
+          <small class="hint" data-de="Klicken zum An- oder Abwählen. Die Reihenfolge ist fest; „Privat“ steht immer direkt hinter „Zugewiesen an“.">Click to add or remove. The order is fixed; "Private" always comes right after "Assigned to".</small>
+        </div>
         <div class="checks">
           <label class="check"><input type="checkbox" id="jEnabled"> <span data-de="Aktiv">Active</span></label>
           <label class="check"><input type="checkbox" id="jEmpty"> <span data-de="Auch senden, wenn nichts ausgewählt ist">Send even when nothing is selected</span></label>
@@ -3047,6 +3051,27 @@ return items.filter(i => i.overdue && i.prioRank <= 2)
       return x;
     }));
   }
+  // Columns a job sends, in their fixed order; "Assigned to" brings "Private" along (as in the app)
+  const JOB_COLS = () => [
+    ["num", L("No.", "Nr.")], ["title", L("Subject", "Betreff")], ["notes", L("Notes", "Notizen")], ["status", "Status"], ["prio", L("Priority", "Priorität")],
+    ["company", L("Company", "Firma")], ["category", L("Category", "Kategorie")], ["assigned", L("Assigned to + Private", "Zugewiesen an + Privat")],
+    ["due", L("Due", "Fällig")], ["time", L("Time", "Uhrzeit")], ["overdue", L("Overdue", "Überfällig")], ["created", L("Created", "Angelegt")], ["updated", L("Changed", "Geändert")],
+  ];
+  const JOB_COLS_DEFAULT = ["num", "title", "status", "prio", "company", "category", "assigned", "private", "due", "time", "overdue", "created", "updated"];
+  function fillJobCols(cols) {
+    const on = new Set(cols);
+    $("jCols").replaceChildren(...JOB_COLS().map(([k, name]) => {
+      const x = el("button", "", name); x.type = "button"; x.dataset.col = k;
+      x.setAttribute("aria-pressed", String(on.has(k)));
+      x.addEventListener("click", () => x.setAttribute("aria-pressed", String(x.getAttribute("aria-pressed") !== "true")));
+      return x;
+    }));
+  }
+  function jobColumns() {
+    const keys = [...$("jCols").querySelectorAll('[aria-pressed="true"]')].map((x) => x.dataset.col);
+    if (keys.includes("assigned")) keys.splice(keys.indexOf("assigned") + 1, 0, "private");
+    return keys;
+  }
   function showJobSched() {
     const k = $("jFreq").value;
     $("jDays").hidden = k !== "week"; $("jDomWrap").hidden = k !== "month";
@@ -3064,6 +3089,7 @@ return items.filter(i => i.overdue && i.prioRank <= 2)
     $("jSubject").value = j ? j.subject : "";
     $("jLang").value = j ? j.lang : lang;
     $("jEmpty").checked = j ? j.sendEmpty : false;
+    fillJobCols((j && j.columns) || jobsData.defaultColumns || JOB_COLS_DEFAULT);
     $("jKind").value = j ? j.filterKind : "query";
     $("jKind").querySelector('option[value="js"]').disabled = !jobsData.canJs;
     $("jFilter").value = j ? j.filter : L("overdue", "überfällig");
@@ -3085,9 +3111,11 @@ return items.filter(i => i.overdue && i.prioRank <= 2)
     if (!$("jTime").value) return err(L("Enter the time the job runs", "Geben Sie die Uhrzeit ein"));
     const sched = jobSchedule();
     if (sched.f === "week" && !sched.days.length) return err(L("Pick at least one weekday", "Wählen Sie mindestens einen Wochentag"));
+    const columns = jobColumns();
+    if (!columns.length) return err(L("Pick at least one column", "Wählen Sie mindestens eine Spalte"));
     const body = {
       name: $("jName").value, enabled: $("jEnabled").checked, schedule: sched, recipients: $("jTo").value,
-      subject: $("jSubject").value, lang: $("jLang").value, sendEmpty: $("jEmpty").checked,
+      subject: $("jSubject").value, lang: $("jLang").value, sendEmpty: $("jEmpty").checked, columns,
       filterKind: $("jKind").value, filter: $("jFilter").value,
     };
     $("jSave").disabled = true;
