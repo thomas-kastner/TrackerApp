@@ -6,7 +6,7 @@
 //   status in (open, backlog) and category = "Research" and due <= today+7
 //   not closed and (company = smarterSec or title ~ "SAP") sort by due, prio desc limit 20
 // Fields:  num title notes status prio company category assigned due created updated attachments
-// Flags:   overdue open closed repeating
+// Flags:   overdue open closed repeating private
 // Compare: = != < <= > >= ~ (contains) !~ (does not contain) in (a, b)   Values: "text", 12, 2026-12-24, today, today+3, none
 import { getQuickJS, shouldInterruptAfterDeadline } from "quickjs-emscripten";
 import { q, pool } from "./db.js";
@@ -33,7 +33,7 @@ export async function itemViews() {
       id: it.id, num: it.num, title: it.title, notes: it.notes, status: it.status,
       statusName: s ? s.en : it.status, statusNameDe: s ? s.de || s.en : it.status, closed,
       prio: it.prio, prioRank: PRIO_ORDER.indexOf(it.prio), prioName: (PRIO_NAME[it.prio] || [it.prio])[0], prioNameDe: (PRIO_NAME[it.prio] || [, it.prio])[1],
-      company: it.company, category: it.category, assigned: it.assigned,
+      company: it.company, category: it.category, assigned: it.assigned, private: !!it.private,
       due: n ? ymd(n) : null, dueTime: it.rep ? it.rep.t || "" : it.dueTime || "", repeating: !!it.rep,
       overdue: !closed && !it.rep && !!it.due && nextDue(it, new Date(0)) < now,
       created: ymd(new Date(it.createdAt)), updated: ymd(new Date(it.updatedAt)), attachments: it.attachments.length,
@@ -51,7 +51,7 @@ const FIELDS = {
   due: "due", "fällig": "due", faellig: "due", created: "created", angelegt: "created", updated: "updated", changed: "updated", "geändert": "updated", geaendert: "updated",
   attachments: "attachments", "anhänge": "attachments", anhaenge: "attachments",
 };
-const FLAGS = { overdue: "overdue", "überfällig": "overdue", ueberfaellig: "overdue", open: "open", offen: "open", closed: "closed", abgeschlossen: "closed", repeating: "repeating", wiederkehrend: "repeating" };
+const FLAGS = { overdue: "overdue", "überfällig": "overdue", ueberfaellig: "overdue", open: "open", offen: "open", closed: "closed", abgeschlossen: "closed", repeating: "repeating", wiederkehrend: "repeating", private: "private", privat: "private" };
 const KW = { and: "and", und: "and", or: "or", oder: "or", not: "not", nicht: "not", in: "in", sort: "sort", sortiere: "sort", by: "by", nach: "by", asc: "asc", auf: "asc", aufsteigend: "asc", desc: "desc", ab: "desc", absteigend: "desc", limit: "limit", max: "limit", none: "none", leer: "none" };
 
 function lex(src) {
@@ -111,7 +111,7 @@ export function parseQuery(src) {
         return { k: "cmp", field, op: o.v, v };
       }
       if (FLAGS[w]) { next(); return { k: "flag", f: FLAGS[w] }; }
-      throw qerr(`Unknown field "${t.v}". Fields: num title notes status prio company category assigned due created updated attachments; flags: overdue open closed repeating`);
+      throw qerr(`Unknown field "${t.v}". Fields: num title notes status prio company category assigned due created updated attachments; flags: overdue open closed repeating private`);
     }
     throw qerr(`Unexpected "${t.v}"${where()}`);
   };

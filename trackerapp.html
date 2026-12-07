@@ -342,6 +342,10 @@ dialog.wide { width: min(640px, calc(100vw - 32px)); }
 .export-rows > div { display: grid; grid-template-columns: 8rem minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .export-rows strong { color: var(--heading); }
 .actions.pad { padding: 12px 20px 16px; }
+.assign-recent { margin-top: 6px; }
+.assign-line { display: flex; gap: 12px; align-items: center; }
+.assign-line input:not([type]) { flex: 1 1 auto; min-width: 0; }
+.assign-line .check { flex: none; white-space: nowrap; }
 td.assigned { font-size: 0.8125rem; max-width: 220px; }
 td.assigned span { display: block; overflow-wrap: anywhere; }
 #qBtn.on { background: var(--teal); border-color: var(--teal); color: #fff; }
@@ -612,8 +616,12 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
       <p class="hint" id="schedHint"></p>
     </div>
     <div class="field"><label for="fAssign" data-de="Zugewiesen an">Assigned to</label>
-      <input id="fAssign" maxlength="2000" autocomplete="off" spellcheck="false" placeholder="name@example.com; other@example.com" aria-describedby="fAssignHint">
-      <small class="hint" id="fAssignHint" data-de="Mailadressen, getrennt mit ; (wie in Outlook)">Mail addresses, separated by ; (as in Outlook)</small></div>
+      <div class="assign-line">
+        <input id="fAssign" maxlength="2000" autocomplete="off" spellcheck="false" placeholder="name@example.com; other@example.com" aria-describedby="fAssignHint">
+        <label class="check" title="Appointments for this item are sent as private" data-de-title="Termine zu diesem Eintrag werden als privat gesendet"><input type="checkbox" id="fPrivate"> <span data-de="Privat">Private</span></label>
+      </div>
+      <small class="hint" id="fAssignHint" data-de="Mailadressen, getrennt mit ; (wie in Outlook)">Mail addresses, separated by ; (as in Outlook)</small>
+      <div class="cat-chips assign-recent" id="fAssignRecent" role="group" aria-label="Recently used – click to add or remove" data-de-aria="Zuletzt verwendet – klicken zum Hinzufügen oder Entfernen" hidden></div></div>
     <div class="field">
       <span class="lbl" id="fNotesLbl" data-de="Notizen">Notes</span>
       <div class="rt-wrap">
@@ -854,12 +862,12 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
   const PRIO_RANK = { asap: -1, vhigh: 0, high: 1, med: 2, low: 3 };
   const PRIO = { asap: "ASAP", vhigh: "Very high", high: "High", med: "Medium", low: "Low" };
   const COMPANIES = ["ICARO", "Private", "scdsoft", "smarterSec", "Spinifex"];
-  const FIELD = { title: "Item subject", status: "Status", prio: "Priority", company: "Company", assigned: "Assigned to", category: "Category", due: "Due", notes: "Notes", attachments: "Attachments" };
+  const FIELD = { title: "Item subject", status: "Status", prio: "Priority", company: "Company", assigned: "Assigned to", private: "Private", category: "Category", due: "Due", notes: "Notes", attachments: "Attachments" };
   const LOG_PAGE = 50;
   // Label sets that switch with the language (keys stay the same)
   const LABELS = {
     prio: { asap: ["ASAP", "ASAP"], vhigh: ["Very high", "Sehr hoch"], high: ["High", "Hoch"], med: ["Medium", "Mittel"], low: ["Low", "Niedrig"] },
-    field: { title: ["Item subject", "Betreff"], status: ["Status", "Status"], prio: ["Priority", "Priorität"], company: ["Company", "Firma"], assigned: ["Assigned to", "Zugewiesen an"], category: ["Category", "Kategorie"], due: ["Due", "Fälligkeit"], notes: ["Notes", "Notizen"], attachments: ["Attachments", "Anhänge"] },
+    field: { title: ["Item subject", "Betreff"], status: ["Status", "Status"], prio: ["Priority", "Priorität"], company: ["Company", "Firma"], assigned: ["Assigned to", "Zugewiesen an"], private: ["Private", "Privat"], category: ["Category", "Kategorie"], due: ["Due", "Fälligkeit"], notes: ["Notes", "Notizen"], attachments: ["Attachments", "Anhänge"] },
     role: { admin: ["Admin", "Admin"], member: ["Member", "Mitglied"], readonly: ["Read-only", "Nur lesen"] },
     test: { admin: ["Test Admin", "Test-Admin"], member: ["Test Member", "Test-Mitglied"], readonly: ["Test Read-only", "Test-Nur-lesen"] },
   };
@@ -1108,6 +1116,29 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
   // "Assigned to": mail addresses separated by ; (as in Outlook; , and line breaks work too)
   const MAIL_RE = /^[^\s@<>()",;:]+@[^\s@<>()",;:]+\.[^\s@<>()",;:]{2,}$/;
   const splitMails = (v) => { const seen = new Set(); return String(v || "").split(/[;,\r\n]+/).map((x) => x.trim()).filter((x) => x && !seen.has(x.toLowerCase()) && seen.add(x.toLowerCase())); };
+  // The last 10 addresses used in "Assigned to": kept in this browser, topped up from the items (most recently changed first)
+  const RECENT_KEY = "trackerapp.recentAssign";
+  function recentMails() {
+    let mine = [];
+    try { mine = JSON.parse(localStorage.getItem(RECENT_KEY) || "[]"); } catch (_) {}
+    const fromItems = [...items].filter((i) => i.assigned).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)).map((i) => i.assigned).join(";");
+    return splitMails((Array.isArray(mine) ? mine.join(";") : "") + ";" + fromItems).filter((a) => MAIL_RE.test(a)).slice(0, 10);
+  }
+  function rememberMails(list) {
+    if (!list.length) return;
+    let mine = [];
+    try { mine = JSON.parse(localStorage.getItem(RECENT_KEY) || "[]"); } catch (_) {}
+    try { localStorage.setItem(RECENT_KEY, JSON.stringify(splitMails(list.join(";") + ";" + (Array.isArray(mine) ? mine.join(";") : "")).slice(0, 10))); } catch (_) {}
+  }
+  function renderAssignRecent() {
+    const box = $("fAssignRecent"), have = new Set(splitMails($("fAssign").value).map((a) => a.toLowerCase())), list = recentMails();
+    box.hidden = !list.length || $("fAssign").disabled;
+    box.replaceChildren(...list.map((a) => {
+      const b = el("button", null, a); b.type = "button"; b.dataset.mail = a;
+      b.setAttribute("aria-pressed", String(have.has(a.toLowerCase())));
+      return b;
+    }));
+  }
   const cleanItem = (id, d) => ({
     id,
     num: okNum(+d.num) ? +d.num : 0,
@@ -1117,6 +1148,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
     category: s(d.category, 60),
     company: s(d.company, 60),
     assigned: splitMails(d.assigned).filter((a) => MAIL_RE.test(a)).slice(0, 20).join("; "),
+    private: d.private === true,
     due: /^\d{4}-\d{2}-\d{2}$/.test(d.due || "") ? d.due : "",
     dueTime: /^\d{2}:\d{2}$/.test(d.dueTime || "") ? d.dueTime : "",
     rep: cleanRep(d.rep),
@@ -1296,6 +1328,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
         sel.value = it.status; st.append(sel);
       } else st = el("span", "chip st " + stClass(it.status), stLabel(it.status));
       const t = el("td", "t"); const st0 = el("strong", null, it.title); t.append(st0);
+      if (it.private) st0.append(el("span", "clip", L("private", "privat")));
       if (it.attachments.length) st0.append(el("span", "clip", "+" + it.attachments.length + (it.attachments.length === 1 ? L(" file", " Datei") : L(" files", " Dateien"))));
       if (it.notes) t.append(el("small", null, it.notes.split("\n")[0]));
       const pr = el("td"); pr.append(el("span", "prio " + it.prio, PRIO[it.prio]));
@@ -1983,8 +2016,8 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
   function exportData(kind) {
     const day = todayStr();
     if (kind === "items") {
-      const rows = [[L("No.", "Nr."), FIELD.title, FIELD.status, FIELD.prio, FIELD.company, FIELD.category, FIELD.assigned, FIELD.due, FIELD.notes, FIELD.attachments, L("Created", "Angelegt"), L("Last changed", "Zuletzt geändert")]];
-      [...items].sort((a, b) => (a.num || Infinity) - (b.num || Infinity)).forEach((i) => rows.push([numText(i), i.title, stLabel(i.status), PRIO[i.prio], i.company, i.category, i.assigned || "", dueText(i) || L("Open end", "Offenes Ende"), i.notes, attNames(i.attachments), stamp(i.createdAt), stamp(i.updatedAt)]));
+      const rows = [[L("No.", "Nr."), FIELD.title, FIELD.status, FIELD.prio, FIELD.company, FIELD.category, FIELD.assigned, FIELD.private, FIELD.due, FIELD.notes, FIELD.attachments, L("Created", "Angelegt"), L("Last changed", "Zuletzt geändert")]];
+      [...items].sort((a, b) => (a.num || Infinity) - (b.num || Infinity)).forEach((i) => rows.push([numText(i), i.title, stLabel(i.status), PRIO[i.prio], i.company, i.category, i.assigned || "", i.private ? L("yes", "ja") : "", dueText(i) || L("Open end", "Offenes Ende"), i.notes, attNames(i.attachments), stamp(i.createdAt), stamp(i.updatedAt)]));
       return saveFile("trackerapp-items-" + day + ".csv", csv(rows));
     }
     if (kind === "log") {
@@ -2094,6 +2127,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
     $("dlgTitle").textContent = it ? (canWrite ? L("Edit item", "Eintrag bearbeiten") : L("Item", "Eintrag")) + (it.num ? " " + it.num : "") : L("New item", "Neuer Eintrag");
     $("fTitle").value = it ? it.title : "";
     $("fAssign").value = it ? it.assigned || "" : "";
+    $("fPrivate").checked = !!(it && it.private);
     const fs = $("fStatus");
     fs.replaceChildren(...statusDefs.map((x) => new Option(STATUS[x.id], x.id)));
     if (it && !stDef(it.status)) fs.append(new Option(stLabel(it.status), it.status));   // a status that was removed meanwhile
@@ -2129,6 +2163,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
     $("saveBtn").hidden = !canWrite;
     $("cancelBtn").textContent = canWrite ? L("Cancel", "Abbrechen") : L("Close", "Schließen");
     $("form").querySelectorAll("input,select,textarea").forEach((x) => (x.disabled = !canWrite));
+    renderAssignRecent();
     if (it) renderHistory(it.id); else $("hist").hidden = true;
     $("dlg").showModal();
     if (canWrite) $("fTitle").focus();
@@ -2332,14 +2367,14 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
     }
     const sched = readSched();
     if (sched.err) { $("fErr").textContent = sched.err; $("fErr").hidden = false; return; }
-    const next = { title, status: $("fStatus").value, prio: $("fPrio").value, company: $("fCompany").value, assigned: assignList.join("; "), category: $("fCat").value.trim(), due: sched.due, dueTime: sched.dueTime, rep: sched.rep,
+    const next = { title, status: $("fStatus").value, prio: $("fPrio").value, company: $("fCompany").value, assigned: assignList.join("; "), private: $("fPrivate").checked, category: $("fCat").value.trim(), due: sched.due, dueTime: sched.dueTime, rep: sched.rep,
       notes: text, notesHtml: text || /<img/i.test(html) ? html : "", attachments: atts };
     const id = editingId || "i" + now.toString(36) + Math.random().toString(36).slice(2, 7);
     // Compare as text; attachments by their names
-    const cmpNext = { ...next, attachments: attNames(atts), due: dueText(next) };
+    const cmpNext = { ...next, attachments: attNames(atts), due: dueText(next), private: next.private ? "✓" : "" };
     let changes;
     if (prev) {
-      changes = diff({ ...prev, attachments: attNames(prev.attachments), due: dueText(prev) }, cmpNext);
+      changes = diff({ ...prev, attachments: attNames(prev.attachments), due: dueText(prev), private: prev.private ? "✓" : "" }, cmpNext);
       if (!changes.some((c) => c.field === "notes") && notesHtmlOf(prev) !== next.notesHtml)
         changes.push({ field: "notes", from: prev.notes, to: text + L(" (formatting or images changed)", " (Formatierung oder Bilder geändert)") });
     } else changes = Object.keys(FIELD).filter((k) => cmpNext[k] && k !== "notes").map((k) => ({ field: k, from: "", to: cmpNext[k] }));
@@ -2349,6 +2384,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
       // a new item takes the lowest free number (the server assigns its own in server mode)
       const num = prev ? prev.num : srvMode ? 0 : freeNum(items);
       await store.saveItem(id, { ...next, num, createdAt: prev ? prev.createdAt : now, updatedAt: now, updatedBy: me || "" });
+      rememberMails(assignList);
       const onlyStatus = prev && changes.length === 1 && changes[0].field === "status";
       await writeLog(prev ? (onlyStatus ? "status" : "updated") : "created", { id, title }, changes);
       $("dlg").close();
@@ -2407,6 +2443,18 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
 
   // ---------- wiring ----------
   $("form").addEventListener("submit", save);
+  // "Assigned to" history: a click adds the address, or removes it when it is already in the field
+  $("fAssignRecent").addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-mail]"); if (!b) return;
+    const a = b.dataset.mail, list = splitMails($("fAssign").value);
+    const rest = list.filter((x) => x.toLowerCase() !== a.toLowerCase());
+    $("fAssign").value = (rest.length < list.length ? rest : [...list, a]).join("; ");
+    renderAssignRecent();
+  });
+  $("fAssign").addEventListener("input", () => {
+    const have = new Set(splitMails($("fAssign").value).map((a) => a.toLowerCase()));
+    $("fAssignRecent").querySelectorAll("button[data-mail]").forEach((b) => b.setAttribute("aria-pressed", String(have.has(b.dataset.mail.toLowerCase()))));
+  });
 
   // Notes editor wiring
   buildPalettes();
@@ -2809,7 +2857,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
   const apiMsg = (e) => (e && e.message) || (e && e.code) || L("Something went wrong", "Etwas ist schiefgegangen");
   const QUERY_HELP_EN = `Conditions, combined with and / or / not and brackets:
   overdue                     items past their due date
-  open   closed   repeating   by status kind
+  open   closed   repeating   private
   prio >= high                asap, very high, high, medium, low
   status = doing              or status in (open, doing)
   category = "Server"         company ~ acme  (~ = contains)
@@ -2820,7 +2868,7 @@ Then optionally:  sort by due desc, prio   limit 50
 German works too: überfällig und prio >= hoch sortiere nach fällig`;
   const QUERY_HELP_DE = `Bedingungen, verknüpft mit und / oder / nicht und Klammern:
   überfällig                  Einträge nach ihrem Fälligkeitstermin
-  offen   abgeschlossen   wiederkehrend
+  offen   abgeschlossen   wiederkehrend   privat
   prio >= hoch                asap, sehr hoch, hoch, mittel, niedrig
   status = doing              oder status in (open, doing)
   kategorie = "Server"        firma ~ acme  (~ = enthält)
@@ -2830,7 +2878,7 @@ German works too: überfällig und prio >= hoch sortiere nach fällig`;
 Danach optional:  sortiere nach fällig absteigend, prio   max 50
 Englisch geht auch: overdue and prio >= high sort by due`;
   const JS_HELP = `// JavaScript (Admins). Gets items and today ("YYYY-MM-DD"), returns the items to keep.
-// Item fields: id num title notes status statusName closed prio prioRank company category
+// Item fields: id num title notes status statusName closed private prio prioRank company category
 //              assigned ("a@x.de; b@y.de") due dueTime repeating overdue created updated attachments
 return items.filter(i => i.overdue && i.prioRank <= 2)
             .sort((a, b) => a.due.localeCompare(b.due));`;

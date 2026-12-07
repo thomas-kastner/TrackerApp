@@ -89,7 +89,7 @@ Beispiel „jeden Werktag um 6:00 die überfälligen Einträge“: Wann = Werkta
 | Ausdruck | Bedeutung |
 |---|---|
 | `überfällig` / `overdue` | Fälligkeit überschritten, Status nicht abgeschlossen |
-| `offen`, `abgeschlossen`, `wiederkehrend` | nach Art des Status bzw. mit Wiederholung |
+| `offen`, `abgeschlossen`, `wiederkehrend`, `privat` | nach Art des Status, mit Wiederholung bzw. als privat markiert |
 | `prio >= hoch` | asap, sehr hoch, hoch, mittel, niedrig (`>=` heißt „mindestens so wichtig“) |
 | `status = doing`, `status in (open, doing)` | Status-ID oder -Name |
 | `kategorie = "Server"`, `firma ~ acme` | `~` enthält, `!~` enthält nicht |
