@@ -189,5 +189,29 @@ export async function transport() {
   }
   if (!o) return null;
   const t = nodemailer.createTransport({ host: o.host, port: o.port, secure: o.secure, auth, connectionTimeout: 15000, greetingTimeout: 15000, socketTimeout: 30000 });
-  return { send: (msg) => t.sendMail({ from: o.from, ...msg }), from: o.from };
+  return { send: (msg) => queued(() => sendWithRetry(t, { from: o.from, ...msg })), from: o.from };
+}
+
+// One mail at a time: Outlook.com and others allow only few connections at once ("432 4.3.2 Concurrent
+// connections limit exceeded"), and two jobs or a job and a test mail can start together.
+let sendQueue = Promise.resolve();
+export function queued(fn) {
+  const run = sendQueue.then(fn, fn);
+  sendQueue = run.catch(() => {});
+  return run;
+}
+// A temporary refusal (4xx: too many connections, try later, server busy) is tried again after a pause
+const RETRY_WAIT = [20000, 60000];
+export const isTemporary = (e) => {
+  const c = +(e && e.responseCode);
+  return (c >= 400 && c < 500) || /\b4\.\d+\.\d+\b|concurrent connections|try again later/i.test(String((e && e.message) || ""));
+};
+export async function sendWithRetry(t, msg) {
+  for (let n = 0; ; n++) {
+    try { return await t.sendMail(msg); }
+    catch (e) {
+      if (n >= RETRY_WAIT.length || !isTemporary(e)) throw e;
+      await new Promise((r) => setTimeout(r, RETRY_WAIT[n]));
+    }
+  }
 }
