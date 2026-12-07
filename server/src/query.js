@@ -43,7 +43,7 @@ export async function itemViews() {
 
 // ---------- filter language ----------
 const FIELDS = {
-  num: "num", nr: "num", nummer: "num", number: "num",
+  num: "num", nr: "num", "nr.": "num", no: "num", "no.": "num", nummer: "num", number: "num",   // also as the column is titled (Nr., No.)
   title: "title", betreff: "title", subject: "title", notes: "notes", notizen: "notes",
   status: "status", prio: "prio", priority: "prio", "priorität": "prio", prioritaet: "prio",
   company: "company", firma: "company", category: "category", kategorie: "category",
