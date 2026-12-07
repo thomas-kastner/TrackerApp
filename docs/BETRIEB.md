@@ -71,6 +71,15 @@ Jeder Eintrag hat eine eindeutige 5-stellige Nummer (10001–99999). Der Server 
 
 **Mailserver** (Einstellungen → **Mail**, nur Admins): SMTP-Server, Port, SSL, Benutzer, Kennwort und Absender. Das Kennwort wird mit AES-256-GCM verschlüsselt in der Datenbank gespeichert; der Schlüssel kommt aus `APP_SECRET` in `.env` (ohne `APP_SECRET` aus `OIDC_CLIENT_SECRET`). Wird `APP_SECRET` geändert, muss das Kennwort neu eingegeben werden. Ohne Eintrag hier gelten `SMTP_*` aus `.env`. Die Einstellungen gelten für Jobs und Erinnerungen; „Testmail senden“ prüft sie.
 
+**Microsoft (Hotmail, Outlook.com, Microsoft 365) mit OAuth2:** Microsoft lehnt die Anmeldung mit Kennwort ab („basic authentication is disabled“). Dann unter Anmeldung „OAuth2 – Microsoft“ wählen:
+
+1. Im Azure-Portal (portal.azure.com) unter **Microsoft Entra ID → App-Registrierungen → Neue Registrierung** eine App anlegen. Unterstützte Kontotypen: „Konten in einem beliebigen Organisationsverzeichnis und persönliche Microsoft-Konten“. Umleitungs-URI: Plattform **Web**, Adresse wie im Mail-Reiter angezeigt (`<PUBLIC_URL>/api/mail/oauth/callback`, lokal `http://localhost:8088/api/mail/oauth/callback`).
+2. Unter **Zertifikate & Geheimnisse** einen neuen geheimen Clientschlüssel erstellen und den **Wert** kopieren (er wird nur einmal angezeigt; Ablaufdatum merken).
+3. In der TrackerApp: SMTP-Server `smtp-mail.outlook.com` (Microsoft 365: `smtp.office365.com`), Port `587`, SSL von Anfang an **aus**, Anwendungs-ID und Geheimnis eintragen, Mandant `consumers` (Hotmail/Outlook.com) bzw. `organizations` oder die Mandanten-ID (Microsoft 365), **Speichern**.
+4. **Mit Microsoft verbinden**, mit dem Postfach anmelden, das senden soll, und zustimmen. Danach steht dort „Verbunden als …“; Benutzer und Absenderadresse werden auf dieses Konto gesetzt.
+
+Der Server holt sich damit selbst Zugriffstoken (Refresh-Token verschlüsselt gespeichert). Läuft der geheime Clientschlüssel ab oder wird die Zustimmung widerrufen, schlagen Jobs mit einer Meldung fehl: neuen Schlüssel eintragen bzw. neu verbinden. Bei Microsoft 365 muss „Authentifiziertes SMTP“ für das Postfach erlaubt sein.
+
 **Jobs** (Einstellungen → **Jobs**): Ein Job wählt zu einer festen Zeit (täglich, werktags, an bestimmten Wochentagen oder monatlich an einem Tag, jeweils mit Uhrzeit) Einträge aus und mailt sie an frei eingetragene Adressen (höchstens 20), mit Excel-Datei im Anhang und den ersten 20 Einträgen im Mailtext. Mitglieder legen eigene Jobs an und verwalten sie, Admins alle. „Jetzt ausführen“ sendet sofort; „Läufe“ zeigt die letzten 50 Läufe mit Ergebnis. Der Server prüft jede Minute, welche Jobs fällig sind; war er zur geplanten Zeit mehr als 6 Stunden nicht erreichbar, wird der Lauf als „verpasst“ vermerkt statt nachträglich gesendet. Im Betreff stehen Platzhalter zur Verfügung: `{name}`, `{count}`, `{overdue}`, `{date}`.
 
 Beispiel „jeden Werktag um 6:00 die überfälligen Einträge“: Wann = Werktags, um 06:00, Auswahl = `überfällig`.

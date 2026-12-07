@@ -362,6 +362,9 @@ dialog.wide { width: min(640px, calc(100vw - 32px)); }
 .job-sched select, .job-sched input { border: 1px solid var(--line); background: var(--card); border-radius: var(--radius); padding: 0.3rem 0.6rem; color: var(--body); }
 #jFilter { width: 100%; font-size: 0.8125rem; }
 #mTestTo { flex: 0 1 240px; }
+.oauth-box { display: grid; gap: 10px; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--tert); margin-top: 12px; }
+.oauth-uri { display: block; padding: 6px 8px; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); font-family: var(--font-mono); font-size: 0.8125rem; overflow-wrap: anywhere; user-select: all; }
+.oauth-state { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: 0.875rem; }
 .mail-dirty { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--bad-line); border-radius: var(--radius); background: var(--bad-bg); color: var(--bad-fg); font-size: 0.8125rem; font-weight: 600; }
 .cfg-list input:focus, .cfg-add input:focus { outline: 0; border-color: var(--teal); box-shadow: var(--focus); }
 @media (max-width: 640px) { .export-rows > div { grid-template-columns: 1fr auto; } .export-rows .hint { display: none; } .acct .who { max-width: 9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } }
@@ -769,9 +772,22 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
         <div class="grid2">
           <div class="field"><label for="mHost" data-de="SMTP-Server">SMTP server</label><input id="mHost" maxlength="200" autocomplete="off" placeholder="smtp.example.com"></div>
           <div class="field"><label for="mPort">Port</label><input id="mPort" type="number" min="1" max="65535" value="587"></div>
-          <div class="field"><label for="mUser" data-de="Benutzer">User</label><input id="mUser" maxlength="200" autocomplete="off"></div>
-          <div class="field"><label for="mPass" data-de="Kennwort">Password</label><input id="mPass" type="password" maxlength="500" autocomplete="new-password"></div>
+          <div class="field"><label for="mAuth" data-de="Anmeldung am Mailserver">Sign-in to the mail server</label>
+            <select id="mAuth"><option value="password" data-de="Benutzer und Kennwort">User and password</option><option value="oauth2" data-de="OAuth2 – Microsoft (Outlook.com, Hotmail, Microsoft 365)">OAuth2 – Microsoft (Outlook.com, Hotmail, Microsoft 365)</option></select></div>
           <div class="field"><label for="mFrom" data-de="Absender">Sender</label><input id="mFrom" maxlength="200" autocomplete="off" placeholder="TrackerApp <tracker@example.com>"></div>
+          <div class="field" data-auth="password"><label for="mUser" data-de="Benutzer">User</label><input id="mUser" maxlength="200" autocomplete="off"></div>
+          <div class="field" data-auth="password"><label for="mPass" data-de="Kennwort">Password</label><input id="mPass" type="password" maxlength="500" autocomplete="new-password"></div>
+        </div>
+        <div class="oauth-box" id="mOauth" data-auth="oauth2" hidden>
+          <p class="hint" data-de="Einmalig: In Microsoft Entra (portal.azure.com → App-Registrierungen → Neue Registrierung) eine App anlegen. Kontotypen: „Konten in einem beliebigen Organisationsverzeichnis und persönliche Microsoft-Konten“. Umleitungs-URI vom Typ „Web“: die Adresse unten. Unter „Zertifikate & Geheimnisse“ einen geheimen Clientschlüssel erstellen. Dann Anwendungs-ID und Geheimnis hier eintragen, speichern und „Mit Microsoft verbinden“ klicken.">One-time: register an app in Microsoft Entra (portal.azure.com → App registrations → New registration). Account types: "Accounts in any organizational directory and personal Microsoft accounts". Redirect URI of type "Web": the address below. Under "Certificates &amp; secrets" create a client secret. Then enter the application ID and secret here, save and click "Connect with Microsoft".</p>
+          <div class="field"><span class="lbl" data-de="Umleitungs-URI">Redirect URI</span><code class="oauth-uri" id="mRedirect"></code></div>
+          <div class="grid2">
+            <div class="field"><label for="mClientId" data-de="Anwendungs-ID (Client-ID)">Application (client) ID</label><input id="mClientId" maxlength="36" autocomplete="off" spellcheck="false" placeholder="1a2b3c4d-…"></div>
+            <div class="field"><label for="mClientSecret" data-de="Geheimer Clientschlüssel (Wert)">Client secret (value)</label><input id="mClientSecret" type="password" maxlength="500" autocomplete="new-password"></div>
+            <div class="field"><label for="mTenant" data-de="Mandant">Tenant</label><input id="mTenant" maxlength="100" autocomplete="off" spellcheck="false" placeholder="consumers"></div>
+          </div>
+          <p class="hint" data-de="Mandant: „consumers“ für Hotmail/Outlook.com, „organizations“ oder Ihre Mandanten-ID für Microsoft 365.">Tenant: "consumers" for Hotmail/Outlook.com, "organizations" or your tenant ID for Microsoft 365.</p>
+          <div class="oauth-state"><span id="mOauthState"></span><button class="btn btn-sm btn-accent" id="mConnect" type="button" data-de="Mit Microsoft verbinden">Connect with Microsoft</button></div>
         </div>
         <div class="checks">
           <label class="check"><input type="checkbox" id="mSecure"> <span data-de="SSL/TLS von Anfang an (meist Port 465; bei 587 aus lassen)">SSL/TLS from the start (usually port 465; leave off for 587)</span></label>
@@ -2741,6 +2757,15 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
     };
     try { await load(""); live(); } catch (_) { setSync("Can't reach the server", "Server nicht erreichbar", "warn"); }
     renderQueryBar(); loadJobs();
+    const oauthRes = new URLSearchParams(location.search).get("mailOauth");
+    if (oauthRes !== null) {
+      history.replaceState(null, "", location.pathname + location.hash);
+      if (isAdmin()) {
+        openSettings("mail");
+        if (oauthRes.startsWith("ok:")) toast(L("Mail sign-in connected: ", "Mail-Anmeldung verbunden: ") + oauthRes.slice(3));
+        else { $("mErr").textContent = L("Connecting with Microsoft failed: ", "Verbinden mit Microsoft fehlgeschlagen: ") + oauthRes.replace(/^error:/, ""); $("mErr").hidden = false; }
+      }
+    }
     let retry = 1000;
     const connect = () => {
       const es = new EventSource("/api/events");
@@ -2997,16 +3022,32 @@ return items.filter(i => i.overdue && i.prioRank <= 2)
     if (mailDirty) return;   // unsaved input stays until Save (or Discard)
     $("mHost").value = m.host || ""; $("mPort").value = m.port || 587; $("mSecure").checked = !!m.secure;
     $("mUser").value = m.user || ""; $("mPass").value = ""; $("mFrom").value = m.from || "";
+    const o = m.oauth || {};
+    $("mAuth").value = m.auth === "oauth2" ? "oauth2" : "password";
+    $("mClientId").value = o.clientId || ""; $("mClientSecret").value = ""; $("mTenant").value = o.tenant || "consumers";
+    $("mClientSecret").placeholder = o.hasSecret ? L("saved – leave empty to keep it", "gespeichert – leer lassen zum Behalten") : "";
+    $("mRedirect").textContent = m.redirectUri || "";
+    $("mOauthState").replaceChildren(o.connected
+      ? el("span", "chip ok", L("Connected as ", "Verbunden als ") + (o.account || "?"))
+      : el("span", "chip attn", L("Not connected", "Nicht verbunden")));
+    $("mConnect").textContent = o.connected ? L("Connect again", "Neu verbinden") : L("Connect with Microsoft", "Mit Microsoft verbinden");
+    showMailAuth();
     $("mPass").placeholder = m.hasPassword ? L("saved – leave empty to keep it", "gespeichert – leer lassen zum Behalten") : L("none", "keins");
     $("mClearPass").closest("label").hidden = !(m.hasPassword && m.source === "settings");
     $("mClearPass").checked = false;
     if (!$("mTestTo").value && srvSession && srvSession.user.email) $("mTestTo").value = srvSession.user.email;
   }
+  function showMailAuth() {
+    const a = $("mAuth").value;
+    document.querySelectorAll("#mailForm [data-auth]").forEach((x) => { x.hidden = x.dataset.auth !== a; });
+    $("mClearPass").closest("label").hidden = a !== "password" || !(mailData && mailData.hasPassword && mailData.source === "settings");
+  }
   async function saveMailSettings() {
     $("mErr").hidden = true;
     try {
       const r = await api("PUT", "/api/mail", { host: $("mHost").value, port: +$("mPort").value, secure: $("mSecure").checked, user: $("mUser").value,
-        password: $("mPass").value, clearPassword: $("mClearPass").checked, from: $("mFrom").value });
+        password: $("mPass").value, clearPassword: $("mClearPass").checked, from: $("mFrom").value,
+        auth: $("mAuth").value, oauthClientId: $("mClientId").value, oauthClientSecret: $("mClientSecret").value, oauthTenant: $("mTenant").value });
       mailData = r.mail; mailDirty = false; renderMail(); toast(L("Mail settings saved", "Mail-Einstellungen gespeichert"));
     } catch (e) { $("mErr").textContent = apiMsg(e); $("mErr").hidden = false; }
   }
@@ -3033,6 +3074,16 @@ return items.filter(i => i.overdue && i.prioRank <= 2)
   $("mSave").addEventListener("click", saveMailSettings);
   $("mailForm").addEventListener("input", () => { if (!mailDirty) { mailDirty = true; $("mDirty").hidden = false; } });
   $("mDiscard").addEventListener("click", () => { mailDirty = false; $("mErr").hidden = true; renderMail(); });
+  $("mAuth").addEventListener("input", () => {
+    // Microsoft's SMTP server as a starting point
+    if ($("mAuth").value === "oauth2" && (!$("mHost").value || $("mHost").value === "mailpit")) { $("mHost").value = "smtp-mail.outlook.com"; $("mPort").value = 587; $("mSecure").checked = false; }
+    showMailAuth();
+  });
+  $("mConnect").addEventListener("click", () => {
+    $("mErr").hidden = true;
+    if (mailDirty || !mailData || mailData.auth !== "oauth2") { $("mErr").textContent = L("Save the settings first, then connect.", "Speichern Sie die Einstellungen zuerst, dann verbinden."); $("mErr").hidden = false; return; }
+    location.href = "/api/mail/oauth/start";
+  });
   $("mTest").addEventListener("click", (e) => testMail(e.currentTarget));
   (() => { const s = $("jDom"); for (let d = 1; d <= 31; d++) s.append(new Option(d + (lang === "de" ? "." : ""), String(d))); s.append(new Option("last / letzter", "-1")); })();
 

@@ -1,7 +1,7 @@
 // Routes for Settings → Mail, Settings → Jobs and the query bar of the item list
 import { q, notify } from "./db.js";
 import { cleanRep } from "./schedule.js";
-import { mailView, saveMail, transport, EMAIL_RE } from "./mail.js";
+import { mailView, saveMail, transport, EMAIL_RE, oauthStartUrl, oauthCallback } from "./mail.js";
 import { selectItems } from "./query.js";
 import { nextRun, runJob } from "./jobrunner.js";
 
@@ -44,6 +44,21 @@ export async function jobsRoutes(app, { requireRole }) {
       await mail.send({ to, subject: "TrackerApp: Testmail / test mail", text: "Der Mailversand der TrackerApp funktioniert.\n\nMail from TrackerApp works." });
     } catch (e) { throw err(502, "mail_failed", String(e.message || e).slice(0, 300)); }
     return { ok: true, to };
+  });
+
+  // OAuth2 sign-in for the mail server: the page sends the browser here, we send it on to Microsoft
+  app.get("/mail/oauth/start", { config: { rateLimit: { max: 10, timeWindow: "1 minute" } } }, async (req, reply) => {
+    requireRole(req, "admin");
+    try { return reply.redirect(await oauthStartUrl(req.user.id)); }
+    catch (e) { return reply.redirect("/trackerapp?mailOauth=" + encodeURIComponent("error:" + e.message)); }
+  });
+  // ... and Microsoft sends it back here; the result shows in Settings → Mail
+  app.get("/mail/oauth/callback", async (req, reply) => {
+    requireRole(req, "admin");
+    let result;
+    try { result = "ok:" + (await oauthCallback(req.query || {}, req.user.id)); notify("jobs"); }
+    catch (e) { req.log.warn({ err: e.message }, "mail oauth failed"); result = "error:" + e.message; }
+    return reply.redirect("/trackerapp?mailOauth=" + encodeURIComponent(result.slice(0, 400)));
   });
 
   // ---------- jobs ----------

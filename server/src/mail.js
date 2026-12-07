@@ -1,5 +1,10 @@
-// Outgoing mail. Admins set the mail server in Settings → Mail (settings key "mail"); the password is stored
-// encrypted (AES-256-GCM, key from APP_SECRET) and never sent back to the page. Without it, SMTP_* from .env apply.
+// Outgoing mail. Admins set the mail server in Settings → Mail (settings key "mail"); secrets (SMTP password,
+// OAuth client secret and refresh token) are stored encrypted (AES-256-GCM, key from APP_SECRET) and never sent
+// back to the page. Without settings, SMTP_* from .env apply.
+//
+// Sign-in to the mail server: "password" (user + password) or "oauth2" (Microsoft: Outlook.com / Microsoft 365,
+// SMTP with XOAUTH2). For OAuth2 an Admin registers an app in Microsoft Entra, enters its client ID and secret,
+// then clicks "Connect with Microsoft" once; the refresh token kept from that sign-in fetches access tokens.
 import crypto from "node:crypto";
 import nodemailer from "nodemailer";
 import { config } from "./config.js";
@@ -19,20 +24,41 @@ export function decrypt(blob) {
   d.setAuthTag(Buffer.from(tag, "base64"));
   return Buffer.concat([d.update(Buffer.from(data, "base64")), d.final()]).toString("utf8");
 }
+const err = (statusCode, code, message) => Object.assign(new Error(message), { statusCode, code });
+const unseal = (blob, what) => {
+  try { return blob ? decrypt(blob) : ""; }
+  catch { throw err(500, "mail_secret", `The saved ${what} can't be read (APP_SECRET changed?). Enter it again in Settings → Mail.`); }
+};
 
 export const EMAIL_RE = /^[^\s@<>()",;:]+@[^\s@<>()",;:]+\.[^\s@<>()",;:]{2,}$/;
+export const OAUTH_CALLBACK = "/api/mail/oauth/callback";
+const TENANT_RE = /^[A-Za-z0-9.-]{1,100}$/;
+const GUID_RE = /^[0-9a-fA-F-]{36}$/;
+const MS_SCOPE = "offline_access openid email https://outlook.office.com/SMTP.Send";
+const msUrl = (tenant, path) => `https://login.microsoftonline.com/${encodeURIComponent(tenant || "consumers")}/oauth2/v2.0/${path}`;
 
 async function stored() {
   const row = (await q("select value from settings where key = 'mail'")).rows[0];
   return row && row.value && row.value.host ? row.value : null;
 }
+async function store(value, userId) {
+  await q(`insert into settings (key, value, updated_by) values ('mail', $1, $2)
+           on conflict (key) do update set value = excluded.value, updated_at = now(), updated_by = excluded.updated_by`, [JSON.stringify(value), userId || null]);
+}
 
-// What the Mail tab shows (never the password)
+// What the Mail tab shows (never a secret)
 export async function mailView() {
   const s = await stored();
-  if (s) return { source: "settings", host: s.host, port: s.port, secure: !!s.secure, user: s.user || "", from: s.from || "", hasPassword: !!s.pass };
-  if (config.smtp) return { source: "env", host: config.smtp.host, port: config.smtp.port, secure: config.smtp.secure, user: config.smtp.user, from: config.smtp.from, hasPassword: !!config.smtp.pass };
-  return { source: "none", host: "", port: 587, secure: false, user: "", from: "", hasPassword: false };
+  if (s) {
+    const o = s.oauth || {};
+    return { source: "settings", host: s.host, port: s.port, secure: !!s.secure, user: s.user || "", from: s.from || "", hasPassword: !!s.pass,
+      auth: s.auth === "oauth2" ? "oauth2" : "password",
+      oauth: { tenant: o.tenant || "consumers", clientId: o.clientId || "", hasSecret: !!o.secret, connected: !!o.refresh, account: o.account || "", connectedAt: o.connectedAt || null },
+      redirectUri: config.publicUrl + OAUTH_CALLBACK };
+  }
+  const empty = { auth: "password", oauth: { tenant: "consumers", clientId: "", hasSecret: false, connected: false, account: "", connectedAt: null }, redirectUri: config.publicUrl + OAUTH_CALLBACK };
+  if (config.smtp) return { source: "env", host: config.smtp.host, port: config.smtp.port, secure: config.smtp.secure, user: config.smtp.user, from: config.smtp.from, hasPassword: !!config.smtp.pass, ...empty };
+  return { source: "none", host: "", port: 587, secure: false, user: "", from: "", hasPassword: false, ...empty };
 }
 
 export async function saveMail(b, userId) {
@@ -40,33 +66,128 @@ export async function saveMail(b, userId) {
   const host = String(b.host || "").trim().slice(0, 200);
   if (!host) {   // empty host: remove the settings (fall back to .env)
     await q("delete from settings where key = 'mail'");
+    tokenCache = null;
     return;
   }
-  if (!/^[A-Za-z0-9.-]+$/.test(host)) throw Object.assign(new Error("Enter a host name such as smtp.example.com"), { statusCode: 400, code: "bad_host" });
+  if (!/^[A-Za-z0-9.-]+$/.test(host)) throw err(400, "bad_host", "Enter a host name such as smtp.example.com");
   const port = Math.floor(+b.port || 0);
-  if (port < 1 || port > 65535) throw Object.assign(new Error("Enter a port between 1 and 65535"), { statusCode: 400, code: "bad_port" });
+  if (port < 1 || port > 65535) throw err(400, "bad_port", "Enter a port between 1 and 65535");
   const from = String(b.from || "").trim().slice(0, 200);
   const addr = (from.match(/<([^>]+)>/) || [null, from])[1].trim();
-  if (!EMAIL_RE.test(addr)) throw Object.assign(new Error("Enter a sender address, e.g. TrackerApp <tracker@example.com>"), { statusCode: 400, code: "bad_from" });
-  const value = { host, port, secure: !!b.secure, user: String(b.user || "").trim().slice(0, 200), from,
+  if (!EMAIL_RE.test(addr)) throw err(400, "bad_from", "Enter a sender address, e.g. TrackerApp <tracker@example.com>");
+  const auth = b.auth === "oauth2" ? "oauth2" : "password";
+  const co = cur.oauth || {};
+  let oauth = co;
+  if (auth === "oauth2") {
+    const tenant = String(b.oauthTenant || "consumers").trim() || "consumers";
+    const clientId = String(b.oauthClientId || "").trim();
+    if (!TENANT_RE.test(tenant)) throw err(400, "bad_tenant", "Tenant: consumers (personal accounts), organizations, common or your tenant ID");
+    if (!GUID_RE.test(clientId)) throw err(400, "bad_client_id", "Enter the application (client) ID of the app registration, e.g. 1a2b3c4d-…");
+    const secret = typeof b.oauthClientSecret === "string" && b.oauthClientSecret ? encrypt(b.oauthClientSecret.slice(0, 500)) : co.secret || "";
+    if (!secret) throw err(400, "no_client_secret", "Enter the client secret of the app registration");
+    // another app or tenant: the old sign-in no longer fits
+    const same = co.clientId === clientId && (co.tenant || "consumers") === tenant;
+    oauth = { tenant, clientId, secret, refresh: same ? co.refresh || "" : "", account: same ? co.account || "" : "", connectedAt: same ? co.connectedAt || null : null };
+  }
+  const value = { host, port, secure: !!b.secure, user: String(b.user || "").trim().slice(0, 200), from, auth, oauth,
     pass: b.clearPassword ? "" : typeof b.password === "string" && b.password ? encrypt(b.password.slice(0, 500)) : cur.pass || "" };
-  await q(`insert into settings (key, value, updated_by) values ('mail', $1, $2)
-           on conflict (key) do update set value = excluded.value, updated_at = now(), updated_by = excluded.updated_by`, [JSON.stringify(value), userId || null]);
+  await store(value, userId);
+  tokenCache = null;
+}
+
+// ---------- OAuth2 (Microsoft) ----------
+const pending = new Map();   // state -> { verifier, userId, at }
+const b64url = (buf) => buf.toString("base64url");
+
+// Address of the Microsoft sign-in page for "Connect with Microsoft"
+export async function oauthStartUrl(userId) {
+  const s = await stored();
+  if (!s || s.auth !== "oauth2" || !s.oauth || !s.oauth.clientId) throw err(409, "oauth_not_set", "Save the OAuth2 settings (client ID and secret) first");
+  for (const [k, v] of pending) if (Date.now() - v.at > 10 * 60e3) pending.delete(k);
+  const state = b64url(crypto.randomBytes(24)), verifier = b64url(crypto.randomBytes(48));
+  pending.set(state, { verifier, userId, at: Date.now() });
+  const u = new URL(msUrl(s.oauth.tenant, "authorize"));
+  u.search = new URLSearchParams({
+    client_id: s.oauth.clientId, response_type: "code", redirect_uri: config.publicUrl + OAUTH_CALLBACK, response_mode: "query",
+    scope: MS_SCOPE, state, prompt: "select_account",
+    code_challenge: b64url(crypto.createHash("sha256").update(verifier).digest()), code_challenge_method: "S256",
+  }).toString();
+  return u.toString();
+}
+
+async function tokenRequest(o, params) {
+  const r = await fetch(msUrl(o.tenant, "token"), {
+    method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ client_id: o.clientId, client_secret: unseal(o.secret, "client secret"), scope: MS_SCOPE, ...params }),
+    signal: AbortSignal.timeout(20000),
+  });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    const msg = String(data.error_description || data.error || "HTTP " + r.status).split("\r\n")[0].slice(0, 300);
+    throw err(502, data.error === "invalid_grant" ? "oauth_expired" : "oauth_failed", "Microsoft: " + msg);
+  }
+  return data;
+}
+const idClaims = (idToken) => { try { return JSON.parse(Buffer.from(String(idToken).split(".")[1], "base64url").toString("utf8")); } catch { return {}; } };
+
+// Microsoft sends the browser back here with ?code&state (or ?error)
+export async function oauthCallback(query, userId) {
+  const st = pending.get(String(query.state || ""));
+  pending.delete(String(query.state || ""));
+  if (query.error) throw err(400, "oauth_denied", String(query.error_description || query.error).slice(0, 300));
+  if (!st || Date.now() - st.at > 10 * 60e3) throw err(400, "oauth_state", "The sign-in took too long or was started elsewhere. Click Connect with Microsoft again.");
+  if (st.userId !== userId) throw err(403, "oauth_state", "The sign-in was started by someone else");
+  const s = await stored();
+  if (!s || s.auth !== "oauth2") throw err(409, "oauth_not_set", "OAuth2 is no longer selected in Settings → Mail");
+  const tok = await tokenRequest(s.oauth, { grant_type: "authorization_code", code: String(query.code || ""), redirect_uri: config.publicUrl + OAUTH_CALLBACK, code_verifier: st.verifier });
+  if (!tok.refresh_token) throw err(502, "oauth_failed", "Microsoft returned no refresh token (offline_access missing?)");
+  const c = idClaims(tok.id_token);
+  const account = String(c.email || c.preferred_username || "").toLowerCase();
+  s.oauth = { ...s.oauth, refresh: encrypt(tok.refresh_token), account, connectedAt: Date.now() };
+  if (EMAIL_RE.test(account)) {
+    s.user = account;
+    // Microsoft only sends as the signed-in account: keep the display name, use its address
+    const name = (s.from.match(/^(.*?)\s*</) || [null, ""])[1].trim();
+    s.from = name ? `${name} <${account}>` : account;
+  }
+  await store(s, userId);
+  tokenCache = { key: s.oauth.clientId + s.oauth.refresh, token: tok.access_token, until: Date.now() + (Math.max(60, +tok.expires_in || 3600) - 60) * 1000 };
+  return account;
+}
+
+let tokenCache = null;   // { key, token, until }
+async function accessToken(s) {
+  const key = s.oauth.clientId + s.oauth.refresh;
+  if (tokenCache && tokenCache.key === key && tokenCache.until > Date.now()) return tokenCache.token;
+  if (!s.oauth.refresh) throw err(409, "oauth_not_connected", "Mail sign-in with Microsoft is not connected yet (Settings → Mail → Connect with Microsoft)");
+  let tok;
+  try { tok = await tokenRequest(s.oauth, { grant_type: "refresh_token", refresh_token: unseal(s.oauth.refresh, "Microsoft sign-in") }); }
+  catch (e) {
+    if (e.code === "oauth_expired") e.message = "The Microsoft sign-in for mail has expired or was revoked. Connect again in Settings → Mail. (" + e.message + ")";
+    throw e;
+  }
+  // Microsoft may hand out a new refresh token: keep it
+  if (tok.refresh_token) {
+    s.oauth.refresh = encrypt(tok.refresh_token);
+    await store(s);
+  }
+  tokenCache = { key: s.oauth.clientId + s.oauth.refresh, token: tok.access_token, until: Date.now() + (Math.max(60, +tok.expires_in || 3600) - 60) * 1000 };
+  return tok.access_token;
 }
 
 // A nodemailer transport for the current settings, or null when no mail server is set up
 export async function transport() {
   const s = await stored();
-  let o = null;
+  let o = null, auth;
   if (s) {
-    let pass = "";
-    try { pass = s.pass ? decrypt(s.pass) : ""; } catch { throw Object.assign(new Error("The saved mail password can't be read (APP_SECRET changed?). Enter it again in Settings → Mail."), { code: "mail_password" }); }
-    o = { host: s.host, port: s.port, secure: !!s.secure, user: s.user, pass, from: s.from };
-  } else if (config.smtp) o = config.smtp;
+    o = { host: s.host, port: s.port, secure: !!s.secure, from: s.from };
+    if (s.auth === "oauth2") auth = { type: "OAuth2", user: (s.oauth && s.oauth.account) || s.user, accessToken: await accessToken(s) };
+    else if (s.user) auth = { user: s.user, pass: unseal(s.pass, "mail password") };
+  } else if (config.smtp) {
+    o = config.smtp;
+    if (o.user) auth = { user: o.user, pass: o.pass };
+  }
   if (!o) return null;
-  const t = nodemailer.createTransport({
-    host: o.host, port: o.port, secure: o.secure, auth: o.user ? { user: o.user, pass: o.pass } : undefined,
-    connectionTimeout: 15000, greetingTimeout: 15000, socketTimeout: 30000,
-  });
+  const t = nodemailer.createTransport({ host: o.host, port: o.port, secure: o.secure, auth, connectionTimeout: 15000, greetingTimeout: 15000, socketTimeout: 30000 });
   return { send: (msg) => t.sendMail({ from: o.from, ...msg }), from: o.from };
 }
