@@ -362,6 +362,7 @@ dialog.wide { width: min(640px, calc(100vw - 32px)); }
 .job-sched select, .job-sched input { border: 1px solid var(--line); background: var(--card); border-radius: var(--radius); padding: 0.3rem 0.6rem; color: var(--body); }
 #jFilter { width: 100%; font-size: 0.8125rem; }
 #mTestTo { flex: 0 1 240px; }
+.mail-dirty { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--bad-line); border-radius: var(--radius); background: var(--bad-bg); color: var(--bad-fg); font-size: 0.8125rem; font-weight: 600; }
 .cfg-list input:focus, .cfg-add input:focus { outline: 0; border-color: var(--teal); box-shadow: var(--focus); }
 @media (max-width: 640px) { .export-rows > div { grid-template-columns: 1fr auto; } .export-rows .hint { display: none; } .acct .who { max-width: 9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } }
 
@@ -779,6 +780,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
         <p class="hint" data-de="Leerer SMTP-Server und Speichern: die Einstellungen werden entfernt, dann gilt SMTP_* aus der .env-Datei.">Empty SMTP server and Save: the settings are removed and SMTP_* from the .env file applies.</p>
       </div>
       <p class="err" id="mErr" hidden></p>
+      <p class="mail-dirty" id="mDirty" hidden><span data-de="Nicht gespeichert – Jobs und Erinnerungen verwenden noch die bisherigen Einstellungen.">Not saved – jobs and reminders still use the previous settings.</span> <button class="btn btn-sm" id="mDiscard" type="button" data-de="Verwerfen">Discard</button></p>
       <div class="cfg-add">
         <button class="btn btn-primary btn-sm" id="mSave" type="button" data-de="Speichern">Save</button>
         <input id="mTestTo" maxlength="200" autocomplete="off" placeholder="Test mail to" data-de-ph="Testmail an" aria-label="Test mail to" data-de-aria="Testmail an">
@@ -2758,7 +2760,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
 
   // ---------- query bar, Settings → Jobs and → Mail (server mode only) ----------
   // The query bar filters the list with the filter language (or JavaScript for Admins); the server evaluates it.
-  let queryIds = null, queryOn = null, jobsData = null, jobEdit = null, jobRunsOpen = null, jobArmed = null, mailData = null;
+  let queryIds = null, queryOn = null, jobsData = null, jobEdit = null, jobRunsOpen = null, jobArmed = null, mailData = null, mailDirty = false;
   const fmtWhen = (t) => (t ? new Date(t).toLocaleString(lang === "de" ? "de-DE" : "en-GB", { weekday: "short", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "–");
   const apiMsg = (e) => (e && e.message) || (e && e.code) || L("Something went wrong", "Etwas ist schiefgegangen");
   const QUERY_HELP_EN = `Conditions, combined with and / or / not and brackets:
@@ -2990,8 +2992,9 @@ return items.filter(i => i.overdue && i.prioRank <= 2)
     $("mailHint").textContent = m.source === "env"
       ? L("Mail currently uses SMTP_* from the server's .env file. Save here to use these settings instead.", "Mails nutzen derzeit SMTP_* aus der .env-Datei des Servers. Speichern Sie hier, um stattdessen diese Einstellungen zu verwenden.")
       : m.source === "none" ? L("No mail server set up: jobs and reminders can't send mail.", "Kein Mailserver eingerichtet: Jobs und Erinnerungen können keine Mails senden.")
-      : L("Jobs and reminders send mail through this server. The password is stored encrypted and never shown again.", "Jobs und Erinnerungen senden über diesen Server. Das Kennwort wird verschlüsselt gespeichert und nie wieder angezeigt.");
-    if (document.activeElement && document.activeElement.closest && document.activeElement.closest("#mailForm")) return;   // don't overwrite while typing
+      : L("Jobs and reminders send mail through ", "Jobs und Erinnerungen senden über ") + m.host + ":" + m.port + L(". The password is stored encrypted and never shown again.", ". Das Kennwort wird verschlüsselt gespeichert und nie wieder angezeigt.");
+    $("mDirty").hidden = !mailDirty;
+    if (mailDirty) return;   // unsaved input stays until Save (or Discard)
     $("mHost").value = m.host || ""; $("mPort").value = m.port || 587; $("mSecure").checked = !!m.secure;
     $("mUser").value = m.user || ""; $("mPass").value = ""; $("mFrom").value = m.from || "";
     $("mPass").placeholder = m.hasPassword ? L("saved – leave empty to keep it", "gespeichert – leer lassen zum Behalten") : L("none", "keins");
@@ -3004,11 +3007,13 @@ return items.filter(i => i.overdue && i.prioRank <= 2)
     try {
       const r = await api("PUT", "/api/mail", { host: $("mHost").value, port: +$("mPort").value, secure: $("mSecure").checked, user: $("mUser").value,
         password: $("mPass").value, clearPassword: $("mClearPass").checked, from: $("mFrom").value });
-      mailData = r.mail; document.activeElement.blur(); renderMail(); toast(L("Mail settings saved", "Mail-Einstellungen gespeichert"));
+      mailData = r.mail; mailDirty = false; renderMail(); toast(L("Mail settings saved", "Mail-Einstellungen gespeichert"));
     } catch (e) { $("mErr").textContent = apiMsg(e); $("mErr").hidden = false; }
   }
   async function testMail(btn) {
-    $("mErr").hidden = true; btn.disabled = true;
+    $("mErr").hidden = true;
+    if (mailDirty) { $("mErr").textContent = L("Save the mail settings first: the test uses the saved ones.", "Speichern Sie die Mail-Einstellungen zuerst: der Test verwendet die gespeicherten."); $("mErr").hidden = false; return; }
+    btn.disabled = true;
     try { const r = await api("POST", "/api/mail/test", { to: $("mTestTo").value }); toast(L("Test mail sent to ", "Testmail gesendet an ") + r.to); }
     catch (e) { $("mErr").textContent = apiMsg(e); $("mErr").hidden = false; }
     finally { btn.disabled = false; }
@@ -3026,6 +3031,8 @@ return items.filter(i => i.overdue && i.prioRank <= 2)
   $("jFreq").addEventListener("input", showJobSched);
   $("jKind").addEventListener("input", () => { if ($("jKind").value === "js" && !$("jFilter").value.includes("return")) $("jFilter").value = "return items.filter(i => i.overdue);"; jobHelp(); });
   $("mSave").addEventListener("click", saveMailSettings);
+  $("mailForm").addEventListener("input", () => { if (!mailDirty) { mailDirty = true; $("mDirty").hidden = false; } });
+  $("mDiscard").addEventListener("click", () => { mailDirty = false; $("mErr").hidden = true; renderMail(); });
   $("mTest").addEventListener("click", (e) => testMail(e.currentTarget));
   (() => { const s = $("jDom"); for (let d = 1; d <= 31; d++) s.append(new Option(d + (lang === "de" ? "." : ""), String(d))); s.append(new Option("last / letzter", "-1")); })();
 
