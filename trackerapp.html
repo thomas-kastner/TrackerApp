@@ -2867,6 +2867,14 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
     };
     try { await load(""); live(); } catch (_) { setSync("Can't reach the server", "Server nicht erreichbar", "warn"); }
     renderQueryBar(); loadJobs();
+    // Direct link to an item (from job mails and their Excel file): /trackerapp?item=10003 opens it
+    const itemNum = new URLSearchParams(location.search).get("item");
+    if (itemNum !== null) {
+      history.replaceState(null, "", location.pathname + location.hash);
+      const it = /^\d{1,6}$/.test(itemNum) ? items.find((i) => String(i.num) === itemNum) : null;
+      if (it) openEditor(it.id);
+      else toast(L("Item " + itemNum + " was not found – it may have been deleted.", "Eintrag " + itemNum + " wurde nicht gefunden – vielleicht wurde er gelöscht."));
+    }
     const oauthRes = new URLSearchParams(location.search).get("mailOauth");
     if (oauthRes !== null) {
       history.replaceState(null, "", location.pathname + location.hash);

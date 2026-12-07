@@ -33,8 +33,8 @@ async function sendReport(job, items) {
     items.length > HTML_ROWS ? (de ? `Gezeigt sind die ersten ${HTML_ROWS} Einträge.` : `Showing the first ${HTML_ROWS} items.`) : "",
     items.length ? (de ? "Die Liste liegt zusätzlich als Excel-Datei bei." : "The list is also attached as an Excel file.") : "",
   ];
-  const html = itemsHtml(items, job.lang, { intro, outro, link: `${config.publicUrl}/trackerapp`, columns: job.columns });
-  const attachments = items.length ? [{ filename: fileName(job.name, day), content: await itemsWorkbook(items, job.lang, job.name, job.columns),
+  const html = itemsHtml(items, job.lang, { intro, outro, link: `${config.publicUrl}/trackerapp`, appUrl: `${config.publicUrl}/trackerapp`, columns: job.columns });
+  const attachments = items.length ? [{ filename: fileName(job.name, day), content: await itemsWorkbook(items, job.lang, job.name, job.columns, `${config.publicUrl}/trackerapp`),
     contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }] : [];
   await mail.send({ to: job.recipients.join(", "), subject, text, html, attachments });
 }

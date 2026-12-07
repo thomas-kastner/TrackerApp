@@ -48,7 +48,10 @@ export function cleanColumns(list) {
 }
 const pick = (columns) => (cleanColumns(columns) || DEFAULT_COLUMNS).map((k) => COLS.find((c) => c.key === k));
 
-export async function itemsWorkbook(views, lang, title, columns) {
+// appUrl (…/trackerapp): the item number becomes a link that opens the item in the app
+const itemLink = (appUrl, num) => (appUrl && num ? appUrl + "?item=" + num : "");
+
+export async function itemsWorkbook(views, lang, title, columns, appUrl) {
   const t = T[lang] || T.de, de = lang !== "en", cols = pick(columns);
   const wb = new ExcelJS.Workbook();
   wb.creator = "TrackerApp"; wb.created = new Date();
@@ -62,6 +65,12 @@ export async function itemsWorkbook(views, lang, title, columns) {
   for (const v of views) {
     const row = ws.addRow(Object.fromEntries(cols.map((c) => [c.key, c.xl(v, de, t)])));
     if (v.overdue && cols.some((c) => c.key === "overdue")) row.getCell("overdue").font = { color: { argb: "FFB00020" }, bold: true };
+    const url = itemLink(appUrl, v.num);
+    if (url && cols.some((c) => c.key === "num")) {
+      const cell = row.getCell("num");
+      cell.value = { text: String(v.num), hyperlink: url, tooltip: de ? "In der TrackerApp öffnen" : "Open in TrackerApp" };
+      cell.font = { color: { argb: "FF0B6E8A" }, underline: true };
+    }
   }
   const head = ws.getRow(1);
   head.font = { bold: true, color: { argb: "FFFFFFFF" } };
@@ -76,7 +85,7 @@ export async function itemsWorkbook(views, lang, title, columns) {
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 export const HTML_ROWS = 500;
 
-export function itemsHtml(views, lang, { intro = [], outro = [], link = "", columns = null } = {}) {
+export function itemsHtml(views, lang, { intro = [], outro = [], link = "", columns = null, appUrl = "" } = {}) {
   const t = T[lang] || T.de, de = lang !== "en", cols = pick(columns);
   const cell = "padding:4px 8px;border:1px solid #d0d7de;vertical-align:top;";
   const head = cols.map((c) => `<th style="${cell}background:#0B2038;color:#fff;font-weight:bold;text-align:${c.align || "left"};white-space:nowrap">${esc(t[c.key])}</th>`).join("");
@@ -86,7 +95,9 @@ export function itemsHtml(views, lang, { intro = [], outro = [], link = "", colu
       const val = (c.html || c.xl)(v, de, t);
       const red = c.key === "overdue" && v.overdue ? "color:#B00020;font-weight:bold;" : "";
       const wrap = c.key === "title" ? "min-width:240px;" : c.key === "notes" ? "min-width:200px;max-width:420px;" : "white-space:nowrap;";
-      return `<td style="${cell}${bg}${red}${wrap}text-align:${c.align || "left"}">${esc(val)}</td>`;
+      const url = c.key === "num" ? itemLink(appUrl, v.num) : "";
+      const inner = url ? `<a href="${esc(url)}" style="color:#0B6E8A;text-decoration:underline">${esc(val)}</a>` : esc(val);
+      return `<td style="${cell}${bg}${red}${wrap}text-align:${c.align || "left"}">${inner}</td>`;
     }).join("") + "</tr>";
   }).join("\n");
   const p = (x) => `<p style="margin:0 0 10px">${esc(x)}</p>`;

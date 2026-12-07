@@ -38,7 +38,12 @@ export async function pageRoutes(app) {
   // The page answers at /, /trackerapp and /trackerapp.html; after sign-in you come back to the address you opened
   const showPage = async (req, reply) => {
     const user = await loadSession(req);
-    if (!user) return reply.redirect("/auth/login?next=" + encodeURIComponent(req.url.split("?")[0]));
+    if (!user) {
+      // keep a direct item link (?item=10003) through the sign-in; other parameters are dropped
+      const [path, query] = req.url.split("?");
+      const item = new URLSearchParams(query || "").get("item");
+      return reply.redirect("/auth/login?next=" + encodeURIComponent(path + (item && /^\d{1,6}$/.test(item) ? "?item=" + item : "")));
+    }
     return reply.header("Content-Security-Policy", page.csp).header("Cache-Control", "no-store").type("text/html; charset=utf-8").send(page.html);
   };
   for (const p of ["/", "/trackerapp", "/trackerapp.html"]) app.get(p, showPage);
