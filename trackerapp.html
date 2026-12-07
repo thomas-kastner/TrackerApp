@@ -346,6 +346,9 @@ dialog.wide { width: min(640px, calc(100vw - 32px)); }
 .assign-line { display: flex; gap: 12px; align-items: center; }
 .assign-line input:not([type]) { flex: 1 1 auto; min-width: 0; }
 .assign-line .check { flex: none; white-space: nowrap; }
+td.privcell { text-align: center; cursor: default; }
+td.privcell input { width: 1rem; height: 1rem; cursor: pointer; accent-color: var(--teal); }
+td.privcell input:disabled { cursor: default; }
 td.assigned { font-size: 0.8125rem; max-width: 220px; }
 td.assigned span { display: block; overflow-wrap: anywhere; }
 #qBtn.on { background: var(--teal); border-color: var(--teal); color: #fff; }
@@ -1288,6 +1291,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
       : k === "company" ? i.company || null
       : k === "category" ? i.category || null
       : k === "assigned" ? i.assigned || null
+      : k === "private" ? (i.private ? 1 : null)
       : k === "due" ? nd.get(i.id)
       : k === "created" ? i.createdAt || null
       : k === "updated" ? i.updatedAt || null : null;
@@ -1307,7 +1311,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
 
     const tb = $("rows");
     if (!list.length) {
-      const td = el("td", "empty"); td.colSpan = 9;
+      const td = el("td", "empty"); td.colSpan = 10;
       td.append(el("strong", null, items.length ? L("No items match", "Keine passenden Einträge") : L("No items yet", "Noch keine Einträge")),
         el("span", null, items.length ? L("Change the status, category or search.", "Ändern Sie Status, Kategorie oder Suche.") : canWrite ? L("Add the first task or follow-up with New on an overview card.", "Legen Sie die erste Aufgabe mit „Neu“ auf einer Übersichtskachel an.") : L("Nothing has been added yet.", "Es wurde noch nichts angelegt.")));
       const tr = el("tr"); tr.append(td); tb.replaceChildren(tr); return;
@@ -1328,7 +1332,6 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
         sel.value = it.status; st.append(sel);
       } else st = el("span", "chip st " + stClass(it.status), stLabel(it.status));
       const t = el("td", "t"); const st0 = el("strong", null, it.title); t.append(st0);
-      if (it.private) st0.append(el("span", "clip", L("private", "privat")));
       if (it.attachments.length) st0.append(el("span", "clip", "+" + it.attachments.length + (it.attachments.length === 1 ? L(" file", " Datei") : L(" files", " Dateien"))));
       if (it.notes) t.append(el("small", null, it.notes.split("\n")[0]));
       const pr = el("td"); pr.append(el("span", "prio " + it.prio, PRIO[it.prio]));
@@ -1337,6 +1340,11 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
       const asg = el("td", "hide-sm assigned" + (it.assigned ? "" : " dash"));
       if (it.assigned) splitMails(it.assigned).forEach((a) => asg.append(el("span", null, a)));
       else asg.textContent = "-";
+      // Private: a checkbox right in the list (members and Admins can switch it)
+      const prv = el("td", "hide-sm privcell"), pcb = el("input");
+      pcb.type = "checkbox"; pcb.checked = !!it.private; pcb.disabled = !canWrite; pcb.dataset.privateId = it.id;
+      pcb.setAttribute("aria-label", L("Private: ", "Privat: ") + it.title);
+      prv.append(pcb);
       const late = isLate(it);
       let due;
       if (it.rep) {
@@ -1357,7 +1365,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
         b.type = "button"; b.dataset.delItem = it.id; b.setAttribute("aria-label", (armed ? L("Confirm delete of ", "Löschen bestätigen: ") : L("Delete ", "Löschen: ")) + it.title);
         act.append(b);
       }
-      tr.append(el("td", "num mono", numText(it)), c0, t, pr, comp, cat, asg, due, act);
+      tr.append(el("td", "num mono", numText(it)), c0, t, pr, comp, cat, asg, prv, due, act);
       return tr;
     }));
   }
@@ -1365,12 +1373,12 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
   // ---------- multi-column sort ----------
   // The sort is an ordered list of levels {k: column, d: 1 ascending | -1 descending},
   // stored per card as "due:a,prio:a". The old single presets still load.
-  const SORT_COLS = ["num", "status", "title", "prio", "company", "category", "assigned", "due", "created", "updated"];
+  const SORT_COLS = ["num", "status", "title", "prio", "company", "category", "assigned", "private", "due", "created", "updated"];
   const SORT_PRESET = { due: "due:a,prio:a", prio: "prio:a,due:a", new: "created:d", upd: "updated:d", title: "title:a", num: "num:a" };
-  const HEAD_COLS = ["num", "status", "title", "prio", "company", "category", "assigned", "due"];   // the table's columns, in order
+  const HEAD_COLS = ["num", "status", "title", "prio", "company", "category", "assigned", "private", "due"];   // the table's columns, in order
   const colName = (k) => ({
     num: L("No.", "Nr."), status: "Status", title: L("Item", "Eintrag"), prio: L("Priority", "Priorität"),
-    company: L("Company", "Firma"), category: L("Category", "Kategorie"), assigned: L("Assigned to", "Zugewiesen an"), due: L("Due", "Fällig"),
+    company: L("Company", "Firma"), category: L("Category", "Kategorie"), assigned: L("Assigned to", "Zugewiesen an"), private: L("Private", "Privat"), due: L("Due", "Fällig"),
     created: L("Created", "Angelegt"), updated: L("Changed", "Geändert"),
   })[k];
   const firstDir = (k) => (k === "created" || k === "updated" ? -1 : 1);   // dates of change: newest first
@@ -1415,7 +1423,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
 
     const tr = el("tr");
     HEAD_COLS.forEach((k) => {
-      const th = el("th", k === "company" || k === "category" || k === "assigned" ? "hide-sm" : null);
+      const th = el("th", k === "company" || k === "category" || k === "assigned" || k === "private" ? "hide-sm" : null);
       const n = sortLv.findIndex((x) => x.k === k), lv = sortLv[n];
       const b = el("button", "thsort" + (lv ? " on" : "")); b.type = "button"; b.dataset.sortCol = k;
       b.append(document.createTextNode(colName(k)));
@@ -2404,6 +2412,16 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
     } catch (err) { toast(errText(err)); btn.disabled = false; }
   }
 
+  async function setPrivate(id, on, box) {
+    const it = items.find((i) => i.id === id); if (!it || !canWrite || !!it.private === on) return;
+    box.disabled = true;
+    try {
+      const { id: _, ...rest } = it;
+      await store.saveItem(id, { ...rest, private: on, updatedAt: Date.now(), updatedBy: me || "" });
+      await writeLog("updated", it, [{ field: "private", from: it.private ? "✓" : "", to: on ? "✓" : "" }]);
+    } catch (err) { toast(errText(err)); box.checked = !on; box.disabled = false; }
+  }
+
   async function del() {
     const b = $("delBtn");
     if (!b.classList.contains("armed")) { b.classList.add("armed"); b.textContent = L("Delete for good", "Endgültig löschen"); return; }
@@ -2510,12 +2528,14 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
   $("rows").addEventListener("click", (e) => {
     const d = e.target.closest("[data-del-item]");
     if (d) { e.stopPropagation(); deleteDoneItem(d.dataset.delItem, d); return; }
-    if (e.target.closest(".stwrap")) return;   // the status drop-down, not the row
+    if (e.target.closest(".stwrap, .privcell")) return;   // the status drop-down or the Private box, not the row
     const r = e.target.closest("tr.item"); if (r) openEditor(r.dataset.id);
   });
   $("rows").addEventListener("change", (e) => {
     const s = e.target.closest("[data-status-id]");
     if (s) setStatus(s.dataset.statusId, s.value, s);
+    const pv = e.target.closest("[data-private-id]");
+    if (pv) setPrivate(pv.dataset.privateId, pv.checked, pv);
   });
   $("rows").addEventListener("keydown", (e) => {
     if ((e.key === "Enter" || e.key === " ") && e.target.matches("tr.item")) { e.preventDefault(); openEditor(e.target.dataset.id); }
