@@ -40,3 +40,41 @@ export async function itemsWorkbook(views, lang, title) {
   if (title) wb.title = title;
   return Buffer.from(await wb.xlsx.writeBuffer());
 }
+
+// The same table as HTML for the mail body: same columns, same header colour, overdue marked red.
+// Inline styles only, since mail clients (Outlook) drop <style> blocks and classes.
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const fmtDay = (v, de) => (!v ? "" : de ? v.slice(8, 10) + "." + v.slice(5, 7) + "." + v.slice(0, 4) : v);
+export const HTML_ROWS = 500;
+
+export function itemsHtml(views, lang, { intro = [], outro = [], link = "" } = {}) {
+  const t = T[lang] || T.de, de = lang !== "en";
+  const cols = [
+    ["num", t.num, "right"], ["title", t.title], ["status", t.status], ["prio", t.prio], ["company", t.company], ["category", t.category],
+    ["due", t.due], ["time", t.time], ["overdue", t.overdue], ["created", t.created], ["updated", t.updated],
+  ];
+  const cell = "padding:4px 8px;border:1px solid #d0d7de;vertical-align:top;";
+  const head = cols.map(([, h, a]) => `<th style="${cell}background:#0B2038;color:#fff;font-weight:bold;text-align:${a || "left"};white-space:nowrap">${esc(h)}</th>`).join("");
+  const rows = views.slice(0, HTML_ROWS).map((v, n) => {
+    const val = {
+      num: v.num, title: v.title, status: de ? v.statusNameDe : v.statusName, prio: de ? v.prioNameDe : v.prioName,
+      company: v.company, category: v.category, due: fmtDay(v.due, de), time: v.dueTime || "", overdue: v.overdue ? t.yes : "",
+      created: fmtDay(v.created, de), updated: fmtDay(v.updated, de),
+    };
+    const bg = n % 2 ? "background:#f6f8fa;" : "";
+    return "<tr>" + cols.map(([k, , a]) => {
+      const red = k === "overdue" && v.overdue ? "color:#B00020;font-weight:bold;" : "";
+      const wrap = k === "title" ? "min-width:240px;" : "white-space:nowrap;";
+      return `<td style="${cell}${bg}${red}${wrap}text-align:${a || "left"}">${esc(val[k])}</td>`;
+    }).join("") + "</tr>";
+  }).join("\n");
+  const p = (x) => `<p style="margin:0 0 10px">${esc(x)}</p>`;
+  const table = views.length
+    ? `<table cellspacing="0" cellpadding="0" style="border-collapse:collapse;font-size:13px;margin:0 0 12px"><thead><tr>${head}</tr></thead><tbody>
+${rows}
+</tbody></table>`
+    : "";
+  const linkP = link ? `<p style="margin:0 0 10px"><a href="${esc(link)}" style="color:#0B6E8A">${esc(de ? "TrackerApp öffnen" : "Open TrackerApp")}</a></p>` : "";
+  return `<!doctype html><html><head><meta charset="utf-8"></head><body style="font-family:Segoe UI,Arial,sans-serif;font-size:14px;color:#1f2328">`
+    + intro.map(p).join("") + table + outro.filter(Boolean).map(p).join("") + linkP + "</body></html>";
+}

@@ -3,7 +3,7 @@ import { config } from "./config.js";
 import { q, notify } from "./db.js";
 import { cleanRep, nextDue, ymd } from "./schedule.js";
 import { selectItems } from "./query.js";
-import { itemsWorkbook } from "./report.js";
+import { itemsWorkbook, itemsHtml, HTML_ROWS } from "./report.js";
 import { transport } from "./mail.js";
 
 // Next run after `from` (default: a minute from now, so a run never repeats itself)
@@ -28,9 +28,15 @@ async function sendReport(job, items) {
     ? [`Job „${job.name}“ vom ${day}: ${items.length} Einträge${late ? `, davon ${late} überfällig` : ""}.`, "", ...lines, ...more, "", items.length ? "Die vollständige Liste liegt als Excel-Datei bei." : "", `TrackerApp öffnen: ${config.publicUrl}/trackerapp`]
     : [`Job "${job.name}" on ${day}: ${items.length} items${late ? `, ${late} overdue` : ""}.`, "", ...lines, ...more, "", items.length ? "The full list is attached as an Excel file." : "", `Open TrackerApp: ${config.publicUrl}/trackerapp`]
   ).join("\n");
+  const intro = [de ? `Job „${job.name}“ vom ${day}: ${items.length} Einträge${late ? `, davon ${late} überfällig` : ""}.` : `Job "${job.name}" on ${day}: ${items.length} items${late ? `, ${late} overdue` : ""}.`];
+  const outro = [
+    items.length > HTML_ROWS ? (de ? `Gezeigt sind die ersten ${HTML_ROWS} Einträge.` : `Showing the first ${HTML_ROWS} items.`) : "",
+    items.length ? (de ? "Die Liste liegt zusätzlich als Excel-Datei bei." : "The list is also attached as an Excel file.") : "",
+  ];
+  const html = itemsHtml(items, job.lang, { intro, outro, link: `${config.publicUrl}/trackerapp` });
   const attachments = items.length ? [{ filename: fileName(job.name, day), content: await itemsWorkbook(items, job.lang, job.name),
     contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }] : [];
-  await mail.send({ to: job.recipients.join(", "), subject, text, attachments });
+  await mail.send({ to: job.recipients.join(", "), subject, text, html, attachments });
 }
 
 // Run one job now; records the run and the job's last result. Returns the run record.
