@@ -369,6 +369,9 @@ td.assigned span { display: block; overflow-wrap: anywhere; }
 .job-acts { display: flex; flex-wrap: wrap; gap: 6px; }
 .job-meta { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 0.8125rem; color: var(--muted); }
 .job-meta span { overflow-wrap: anywhere; }
+.job-runs-box { display: grid; gap: 8px; margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
+.job-runs-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.job-runs-head h3 { margin: 0; font-size: 0.9375rem; color: var(--heading); overflow-wrap: anywhere; }
 .job-runs { list-style: none; margin: 4px 0 0; padding: 8px 10px; display: grid; gap: 4px; background: var(--tert); border-radius: var(--radius); font-size: 0.8125rem; }
 .job-runs li { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; }
 .job-form { display: grid; gap: 12px; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--tert); }
@@ -790,6 +793,10 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
         <p class="err" id="jErr" hidden></p>
         <div class="cfg-add"><button class="btn btn-primary btn-sm" id="jSave" type="button" data-de="Job speichern">Save job</button><button class="btn btn-sm" id="jCancel" type="button" data-de="Abbrechen">Cancel</button></div>
       </div>
+      <section class="job-runs-box" id="jobRunsBox" aria-labelledby="jobRunsTitle" hidden>
+        <div class="job-runs-head"><h3 id="jobRunsTitle"></h3><button class="btn btn-sm" id="jobRunsClose" type="button" data-de="Ausblenden">Hide</button></div>
+        <ol class="job-runs" id="jobRuns"></ol>
+      </section>
     </div>
 
     <div class="tabpanel" data-panel="mail" role="tabpanel" hidden>
@@ -2987,6 +2994,15 @@ return items.filter(i => i.overdue && i.prioRank <= 2)
     if (!jobsData.jobs.length && !jobEdit) { box.replaceChildren(el("li", "hint", L("No jobs yet.", "Noch keine Jobs."))); }
     else box.replaceChildren(...jobsData.jobs.map(jobRow));
     $("jobForm").hidden = !jobEdit;
+    // the run history of the chosen job, at the end of the tab
+    const rj = jobRunsOpen && jobsData.jobs.find((x) => x.id === jobRunsOpen);
+    if (!rj) jobRunsOpen = null;
+    $("jobRunsBox").hidden = !rj;
+    if (rj) {
+      $("jobRunsTitle").textContent = L("Runs: ", "Läufe: ") + rj.name;
+      $("jobRuns").replaceChildren(el("li", "hint", L("Loading…", "Lädt…")));
+      loadRuns(rj.id);
+    }
   }
   function jobRow(j) {
     const li = el("li", "card-row job-row");
@@ -3013,7 +3029,6 @@ return items.filter(i => i.overdue && i.prioRank <= 2)
     );
     li.append(top, meta);
     if (j.lastStatus === "error" && j.lastMessage) li.append(el("p", "err", j.lastMessage));
-    if (jobRunsOpen === j.id) { const r = el("ol", "job-runs"); r.id = "jobRuns"; r.append(el("li", "hint", L("Loading…", "Lädt…"))); li.append(r); loadRuns(j.id); }
     return li;
   }
   async function loadRuns(id) {
@@ -3030,7 +3045,11 @@ return items.filter(i => i.overdue && i.prioRank <= 2)
       return li;
     }));
   }
-  function toggleRuns(j) { jobRunsOpen = jobRunsOpen === j.id ? null : j.id; renderJobs(); }
+  function toggleRuns(j) {
+    jobRunsOpen = jobRunsOpen === j.id ? null : j.id; renderJobs();
+    if (jobRunsOpen) $("jobRunsBox").scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "nearest" });
+  }
+  $("jobRunsClose").addEventListener("click", () => { jobRunsOpen = null; renderJobs(); });
   async function runJobNow(j, btn) {
     btn.disabled = true; btn.textContent = L("Running…", "Läuft…");
     try {
