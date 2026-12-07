@@ -571,9 +571,6 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
     <div class="field"><label for="fTitle" data-de="Betreff">Item subject</label><input id="fTitle" maxlength="200" autocomplete="off"></div>
     <div class="field"><label for="fCompany" data-de="Firma">Company</label>
       <select id="fCompany"><option value="">-</option></select></div>
-    <div class="field"><label for="fAssign" data-de="Zugewiesen an">Assigned to</label>
-      <input id="fAssign" maxlength="2000" autocomplete="off" spellcheck="false" placeholder="name@example.com; other@example.com" aria-describedby="fAssignHint">
-      <small class="hint" id="fAssignHint" data-de="Mailadressen, getrennt mit ; (wie in Outlook)">Mail addresses, separated by ; (as in Outlook)</small></div>
     <div class="grid2">
       <div class="field"><label for="fStatus">Status</label>
         <select id="fStatus"></select></div>
@@ -614,6 +611,9 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
       </div>
       <p class="hint" id="schedHint"></p>
     </div>
+    <div class="field"><label for="fAssign" data-de="Zugewiesen an">Assigned to</label>
+      <input id="fAssign" maxlength="2000" autocomplete="off" spellcheck="false" placeholder="name@example.com; other@example.com" aria-describedby="fAssignHint">
+      <small class="hint" id="fAssignHint" data-de="Mailadressen, getrennt mit ; (wie in Outlook)">Mail addresses, separated by ; (as in Outlook)</small></div>
     <div class="field">
       <span class="lbl" id="fNotesLbl" data-de="Notizen">Notes</span>
       <div class="rt-wrap">
