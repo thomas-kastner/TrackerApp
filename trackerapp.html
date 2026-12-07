@@ -499,7 +499,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
       <div class="panel">
         <div class="toolbar">
           <input class="grow" id="q" type="search" placeholder="Search subject, notes, category, company" aria-label="Search items" data-de-ph="Betreff, Notizen, Kategorie, Firma durchsuchen" data-de-aria="Einträge durchsuchen">
-          <select id="statusF" aria-label="Status"><option value="all" selected>All statuses</option></select>
+          <select id="statusF" aria-label="Status"><option value="active" selected>Not done</option></select>
           <select id="cat" aria-label="Category" data-de-aria="Kategorie"><option value="">All categories</option></select>
           <select id="comp" aria-label="Company" data-de-aria="Firma"><option value="">All companies</option></select>
           <button class="btn btn-sm" id="qBtn" type="button" hidden aria-controls="qRow" title="Filter with a query or a script" data-de-title="Mit Abfrage oder Skript filtern">Query</button>
@@ -699,7 +699,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
         <div class="field"><label for="setDefSort" data-de="Standard-Sortierung">Default sort</label>
           <select id="setDefSort"><option value="due" data-de="Fälligkeit">Due date</option><option value="prio" data-de="Priorität">Priority</option><option value="new" data-de="Neueste zuerst">Newest first</option><option value="upd" data-de="Zuletzt geändert">Recently changed</option><option value="title" data-de="Betreff">Title</option><option value="num" data-de="Nummer">Number</option></select></div>
         <div class="field"><label for="setDefStatus" data-de="Standard-Statusfilter">Default status filter</label>
-          <select id="setDefStatus"><option value="all">All statuses</option></select></div>
+          <select id="setDefStatus"><option value="active">Not done</option></select></div>
       </div>
       <p class="hint" data-de="Die Standards gelten für Karten, die Sie noch nicht gefiltert haben. Benutzte Karten behalten ihre eigenen Filter.">The defaults apply to cards you haven't filtered yet. Cards you have used keep their own filters.</p>
       <div class="checks">
@@ -1247,6 +1247,8 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
       dl.append(el("dd", [bad ? "bad" : "", strong ? "total" : ""].join(" ").trim() || null, String(v)));
     };
     cardRows().forEach((r) => row(r.label, r.ids.reduce((n, id) => n + (st.by[id] || 0), 0), r.filter));
+    const closedIds = statusDefs.filter((x) => x.closed).map((x) => x.id);
+    if (closedIds.length && !cardRows().some((r) => r.ids.some((id) => closedIds.includes(id)))) row(L("Done", "Erledigt"), closedIds.reduce((n, id) => n + (st.by[id] || 0), 0), closedIds.length === 1 ? closedIds[0] : "closed");
     row(L("Overdue", "Überfällig"), st.late, "late", st.late > 0); row(L("Overall items", "Einträge gesamt"), st.total, "all", false, true);
     c.append(dl);
     const nb = el("button", "btn btn-accent btn-sm card-new", L("New", "Neu")); nb.type = "button"; nb.hidden = !canWrite;
@@ -1293,6 +1295,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
     const q = $("q").value.trim().toLowerCase(), f = $("statusF").value;
     const list = items.filter((i) => {
       if (f === "active" && isClosed(i)) return false;
+      if (f === "closed" && !isClosed(i)) return false;
       if (stDef(f) && i.status !== f) return false;
       if (f.startsWith("row:")) { const r = cardRows().find((x) => x.filter === f); if (r && !r.ids.includes(i.status)) return false; }
       if (f === "late" && !isLate(i)) return false;
@@ -1723,7 +1726,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
     const d = prefs.display || {};
     $("setTheme").value = d.theme || "system";
     $("setDefSort").value = okVal("setDefSort", d.defSort) ? d.defSort : "due";
-    $("setDefStatus").value = okVal("setDefStatus", d.defStatus) ? d.defStatus : "all";
+    $("setDefStatus").value = okVal("setDefStatus", d.defStatus) ? d.defStatus : "active";
     $("setShowLog").checked = !d.hideLog;
     $("setShowUsers").checked = !d.hideUsers;
     $("setShowUsers").closest("label").hidden = !dbMode;
@@ -1866,17 +1869,20 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
     statusRetired = retired && typeof retired === "object" && !Array.isArray(retired) ? retired : {};
     labelStatuses(); fillStatusSelects();
   }
-  // Status filter, default status filter: every status, plus "not done" and "overdue"
+  // Status filter, default status filter: "not done" first (the default), every status, "overdue",
+  // all done statuses together (when there are several) and everything including done items
   function fillStatusSelects() {
-    const extra = () => [new Option(L("Not done", "Nicht erledigt"), "active"), new Option(L("Overdue", "Überfällig"), "late")];
+    const closedIds = statusDefs.filter((x) => x.closed).map((x) => x.id);
     [$("statusF"), $("setDefStatus")].forEach((sel) => {
       const v = sel.value;
       const rows = cardRows().filter((r) => r.ids.length > 1).map((r) => new Option(r.label, r.filter));
-      sel.replaceChildren(new Option(L("All statuses", "Alle Status"), "all"), ...statusDefs.map((x) => new Option(STATUS[x.id], x.id)), ...rows, ...extra());
-      sel.value = [...sel.options].some((o) => o.value === v) ? v : "all";
+      sel.replaceChildren(new Option(L("Not done", "Nicht erledigt"), "active"), ...statusDefs.map((x) => new Option(STATUS[x.id], x.id)), ...rows,
+        new Option(L("Overdue", "Überfällig"), "late"), ...(closedIds.length > 1 ? [new Option(L("Done (all)", "Erledigt (alle)"), "closed")] : []),
+        new Option(L("All, including done", "Alle, auch erledigte"), "all"));
+      sel.value = [...sel.options].some((o) => o.value === v) ? v : "active";
     });
     const want = (prefs.cards[cardKey()] || {}).status;   // a remembered filter on a status that has only just loaded
-    if (want && okVal("statusF", want)) $("statusF").value = want;
+    if (keepFilter(want) && okVal("statusF", want)) $("statusF").value = want;
   }
   const COLOR_NAME = { grey: ["Grey", "Grau"], dashed: ["Outline", "Umriss"], mint: ["Mint", "Mint"], teal: ["Teal", "Petrol"], green: ["Green", "Grün"], amber: ["Amber", "Gelb"], red: ["Red", "Rot"], blue: ["Blue", "Blau"], purple: ["Purple", "Lila"] };
   let stArmed = null;        // status being removed (shows the confirm box)
@@ -2622,9 +2628,11 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
   // ---------- filter memory (per card, per viewer) ----------
   const cardKey = () => prefCat || "__all";
   const okVal = (sel, v) => [...$(sel).options].some((o) => o.value === v);
+  // Done items show only when chosen on a card or in the filter: such a choice is not restored later
+  const keepFilter = (v) => !!v && v !== "all" && v !== "closed" && !(stDef(v) || {}).closed;
   function applyCard() {
     const c = prefs.cards[cardKey()] || {}, d = prefs.display || {};
-    $("statusF").value = okVal("statusF", c.status) ? c.status : okVal("statusF", d.defStatus) ? d.defStatus : "all";
+    $("statusF").value = keepFilter(c.status) && okVal("statusF", c.status) ? c.status : keepFilter(d.defStatus) && okVal("statusF", d.defStatus) ? d.defStatus : "active";
     $("comp").value = okVal("comp", c.comp) ? c.comp : "";
     sortLv = parseSort(c.sort);
     if (!sortLv.length) sortLv = parseSort(d.defSort);
