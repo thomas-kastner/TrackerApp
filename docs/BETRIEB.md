@@ -96,7 +96,7 @@ Beispiel „jeden Werktag um 6:00 die überfälligen Einträge“: Wann = Werkta
 | `zugewiesen ~ "anna@"`, `zugewiesen = leer` | Feld „Zugewiesen an“ (Mailadressen, getrennt mit `;`) |
 | `fällig <= heute+7`, `fällig = leer` | Datum `2026-12-24`, `heute`, `heute-3`; `leer` = ohne Fälligkeit |
 | `und`, `oder`, `nicht`, Klammern | Verknüpfung |
-| `sortiere nach fällig absteigend, prio` `max 50` | Reihenfolge und Anzahl, am Ende |
+| `sortiere nach überfällig, fällig absteigend, prio` `max 50` | Reihenfolge und Anzahl, am Ende; nach Feldern und nach `überfällig`, `privat`, `wiederkehrend`, `offen`, `abgeschlossen` (die zutreffenden zuerst) |
 
 **JavaScript** (nur Admins) für Fälle, die die Filtersprache nicht abdeckt: Der Code bekommt `items` und `today` und gibt die gewünschten Einträge (oder ihre Nummern) zurück, z. B. `return items.filter(i => i.overdue && i.prioRank <= 2);`. Er läuft in einer abgeschotteten QuickJS-Umgebung ohne Netz-, Datei- oder Datenbankzugriff, höchstens 3 Sekunden und 64 MB.
 

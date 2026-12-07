@@ -2900,7 +2900,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
   assigned ~ "anna@"          assigned = none
   due <= today+7              dates: 2026-12-24, today, today-3
   due = none                  no due date
-Then optionally:  sort by due desc, prio   limit 50
+Then optionally:  sort by overdue, due desc, prio   limit 50
 German works too: überfällig und prio >= hoch sortiere nach fällig`;
   const QUERY_HELP_DE = `Bedingungen, verknüpft mit und / oder / nicht und Klammern:
   überfällig                  Einträge nach ihrem Fälligkeitstermin
@@ -2911,7 +2911,7 @@ German works too: überfällig und prio >= hoch sortiere nach fällig`;
   zugewiesen ~ "anna@"        zugewiesen = leer
   fällig <= heute+7           Datum: 2026-12-24, heute, heute-3
   fällig = leer               ohne Fälligkeit
-Danach optional:  sortiere nach fällig absteigend, prio   max 50
+Danach optional:  sortiere nach überfällig, fällig absteigend, prio   max 50
 Englisch geht auch: overdue and prio >= high sort by due`;
   const JS_HELP = `// JavaScript (Admins). Gets items and today ("YYYY-MM-DD"), returns the items to keep.
 // Item fields: id num title notes status statusName closed private prio prioRank company category

@@ -6,7 +6,7 @@
 //   status in (open, backlog) and category = "Research" and due <= today+7
 //   not closed and (company = smarterSec or title ~ "SAP") sort by due, prio desc limit 20
 // Fields:  num title notes status prio company category assigned due created updated attachments
-// Flags:   overdue open closed repeating private
+// Flags:   overdue open closed repeating private (also as sort keys: flagged items first)
 // Compare: = != < <= > >= ~ (contains) !~ (does not contain) in (a, b)   Values: "text", 12, 2026-12-24, today, today+3, none
 import { getQuickJS, shouldInterruptAfterDeadline } from "quickjs-emscripten";
 import { q, pool } from "./db.js";
@@ -52,6 +52,7 @@ const FIELDS = {
   attachments: "attachments", "anhänge": "attachments", anhaenge: "attachments",
 };
 const FLAGS = { overdue: "overdue", "überfällig": "overdue", ueberfaellig: "overdue", open: "open", offen: "open", closed: "closed", abgeschlossen: "closed", repeating: "repeating", wiederkehrend: "repeating", private: "private", privat: "private" };
+const FLAG_SET = new Set(Object.values(FLAGS));
 const KW = { and: "and", und: "and", or: "or", oder: "or", not: "not", nicht: "not", in: "in", sort: "sort", sortiere: "sort", by: "by", nach: "by", asc: "asc", auf: "asc", aufsteigend: "asc", desc: "desc", ab: "desc", absteigend: "desc", limit: "limit", max: "limit", none: "none", leer: "none" };
 
 function lex(src) {
@@ -125,8 +126,8 @@ export function parseQuery(src) {
     next(); if (isKw("by")) next();
     do {
       if (sort.length) next();
-      const t = next(); const f = t && t.t === "word" && FIELDS[t.v.toLowerCase()];
-      if (!f) throw qerr(`Expected a field to sort by${where()}`);
+      const t = next(); const f = t && t.t === "word" && (FIELDS[t.v.toLowerCase()] || FLAGS[t.v.toLowerCase()]);   // flags too: "sort by overdue" puts overdue items first
+      if (!f) throw qerr(`Expected a field or flag (overdue, private, …) to sort by${where()}`);
       let dir = 1; if (isKw("asc")) next(); else if (isKw("desc")) { next(); dir = -1; }
       sort.push({ f, dir });
     } while (isOp(","));
@@ -186,7 +187,9 @@ function evalQuery(ast, views, statuses) {
   };
   let out = views.filter((it) => test(ast.expr, it));
   if (ast.sort.length) {
-    const key = (it, f) => (f === "prio" ? -it.prioRank : f === "status" ? statuses.findIndex((x) => x.id === it.status) : it[f]);
+    const flag = (it, f) => (f === "open" ? !it.closed : !!it[f]);
+    const key = (it, f) => (f === "prio" ? -it.prioRank : f === "status" ? statuses.findIndex((x) => x.id === it.status)
+      : FLAG_SET.has(f) ? (flag(it, f) ? 0 : 1) : it[f]);   // a flag: items that have it come first (ascending)
     out.sort((a, b) => {
       for (const { f, dir } of ast.sort) {
         const x = key(a, f), y = key(b, f);
