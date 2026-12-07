@@ -7,6 +7,7 @@ import { cleanRep, DATE_RE, TIME_RE } from "./schedule.js";
 import { eventsRoute, closeUser } from "./events.js";
 import { filesRoutes } from "./files.js";
 import { jobsRoutes } from "./jobsapi.js";
+import { EMAIL_RE } from "./mail.js";
 import { cleanStatusList, loadStatuses, saveStatuses, firstOpen, STATUS_ID_RE } from "./statuses.js";
 
 const RANK = { readonly: 0, member: 1, admin: 2 };
@@ -17,11 +18,23 @@ export function requireRole(req, role) {
 }
 const str = (v, max) => (typeof v === "string" ? v : "").slice(0, max);
 const ID_RE = /^[A-Za-z0-9_-]{1,80}$/;
+// "Assigned to": mail addresses separated by ; (or , or line breaks), stored as "a@x.de; b@y.de".
+// strict: an invalid address is an error; otherwise it is dropped (import)
+export function cleanAssigned(v, strict) {
+  const seen = new Set(), out = [], bad = [];
+  for (const a of str(v, 4000).split(/[;,\r\n]+/).map((x) => x.trim()).filter(Boolean)) {
+    if (!EMAIL_RE.test(a) || a.length > 200) { bad.push(a); continue; }
+    if (!seen.has(a.toLowerCase())) { seen.add(a.toLowerCase()); out.push(a); }
+  }
+  if (strict && bad.length) throw err(400, "bad_assigned", "Not a mail address: " + bad.slice(0, 3).join("; "));
+  if (strict && out.length > 20) throw err(400, "bad_assigned", "At most 20 addresses");
+  return out.slice(0, 20).join("; ");
+}
 const cleanText = (v, max) => str(v, max).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "").trim();
 
 // ---------- shapes the page expects ----------
 export const itemOut = (r) => ({
-  id: r.id, num: r.num, title: r.title, status: r.status, prio: r.prio, company: r.company, category: r.category,
+  id: r.id, num: r.num, title: r.title, status: r.status, prio: r.prio, company: r.company, category: r.category, assigned: r.assigned || "",
   due: r.due || "", dueTime: r.due_time || "", rep: r.rep || null,
   notes: r.notes, notesHtml: r.notes_html, attachments: r.attachments || [],
   createdAt: new Date(r.created_at).getTime(), updatedAt: new Date(r.updated_at).getTime(), updatedBy: r.updated_by || "",
@@ -43,6 +56,7 @@ async function cleanItemInput(b) {
     prio: PRIOS.includes(b.prio) ? b.prio : "med",
     company: cleanText(b.company, 60),
     category: cleanText(b.category, 60),
+    assigned: cleanAssigned(b.assigned, true),
     due: !rep && DATE_RE.test(b.due || "") ? b.due : "",
     dueTime: !rep && DATE_RE.test(b.due || "") && TIME_RE.test(b.dueTime || "") ? b.dueTime : "",
     rep,
@@ -67,7 +81,7 @@ async function cleanItemInput(b) {
 // cleanRep fixes the key order (PostgreSQL jsonb reorders keys), so an unchanged rule compares equal
 const dueKey = (x) => (x.rep || x.due ? "§" + JSON.stringify({ due: x.due || "", dueTime: x.dueTime || "", rep: cleanRep(x.rep) }) : "");
 const attNames = (list) => (list || []).map((a) => a.name).join(", ");
-const view = (x) => ({ title: x.title, status: x.status, prio: x.prio, company: x.company, category: x.category, due: dueKey(x), notes: x.notes, attachments: attNames(x.attachments) });
+const view = (x) => ({ title: x.title, status: x.status, prio: x.prio, company: x.company, assigned: x.assigned || "", category: x.category, due: dueKey(x), notes: x.notes, attachments: attNames(x.attachments) });
 function diff(prev, next) {
   const N = view(next);
   if (!prev) return Object.keys(N).filter((k) => N[k] && k !== "notes").map((k) => ({ field: k, from: "", to: N[k].slice(0, 600) }));
@@ -135,17 +149,17 @@ export async function apiRoutes(app) {
       const changes = diff(prev, next);
       if (prev && !changes.length) return false;
       const vals = [id, next.title, next.status, next.prio, next.company, next.category, next.due || null, next.dueTime, next.rep ? JSON.stringify(next.rep) : null,
-        next.notes, next.notesHtml, JSON.stringify(next.attachments), req.user.id];
+        next.notes, next.notesHtml, JSON.stringify(next.attachments), req.user.id, next.assigned];
       if (prev) {
         await c.query(`update items set title=$2, status=$3, prio=$4, company=$5, category=$6, due=$7, due_time=$8, rep=$9, notes=$10, notes_html=$11,
-                         attachments=$12, updated_at=now(), updated_by=$13 where id=$1`, vals);
+                         attachments=$12, updated_at=now(), updated_by=$13, assigned=$14 where id=$1`, vals);
       } else {
         // the number is the server's: the lowest free one, so gaps from deleted items are used first
         await c.query("select pg_advisory_xact_lock(727275)");
         const num = (await c.query("select next_item_num() as n")).rows[0].n;
         if (!num) throw err(409, "numbers_full", "All item numbers (10001-99999) are in use");
-        await c.query(`insert into items (id, title, status, prio, company, category, due, due_time, rep, notes, notes_html, attachments, created_by, updated_by, num)
-                       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$13,$14)`, [...vals, num]);
+        await c.query(`insert into items (id, title, status, prio, company, category, due, due_time, rep, notes, notes_html, attachments, created_by, updated_by, assigned, num)
+                       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$13,$14,$15)`, [...vals, num]);
       }
       const action = !prev ? "created" : changes.length === 1 && changes[0].field === "status" ? "status" : "updated";
       await c.query("insert into change_log (action, item_id, item_title, by_user, changes) values ($1, $2, $3, $4, $5)", [action, id, next.title, req.user.id, JSON.stringify(changes)]);

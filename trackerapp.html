@@ -342,6 +342,8 @@ dialog.wide { width: min(640px, calc(100vw - 32px)); }
 .export-rows > div { display: grid; grid-template-columns: 8rem minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .export-rows strong { color: var(--heading); }
 .actions.pad { padding: 12px 20px 16px; }
+td.assigned { font-size: 0.8125rem; max-width: 220px; }
+td.assigned span { display: block; overflow-wrap: anywhere; }
 #qBtn.on { background: var(--teal); border-color: var(--teal); color: #fff; }
 .toolbar.qrow { align-items: flex-start; }
 .qrow textarea { flex: 1 1 260px; min-height: 2.4rem; resize: vertical; border: 1px solid var(--line); background: var(--card); border-radius: var(--radius); padding: 0.375rem 0.75rem; color: var(--body); font-size: 0.8125rem; }
@@ -569,6 +571,9 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
     <div class="field"><label for="fTitle" data-de="Betreff">Item subject</label><input id="fTitle" maxlength="200" autocomplete="off"></div>
     <div class="field"><label for="fCompany" data-de="Firma">Company</label>
       <select id="fCompany"><option value="">-</option></select></div>
+    <div class="field"><label for="fAssign" data-de="Zugewiesen an">Assigned to</label>
+      <input id="fAssign" maxlength="2000" autocomplete="off" spellcheck="false" placeholder="name@example.com; other@example.com" aria-describedby="fAssignHint">
+      <small class="hint" id="fAssignHint" data-de="Mailadressen, getrennt mit ; (wie in Outlook)">Mail addresses, separated by ; (as in Outlook)</small></div>
     <div class="grid2">
       <div class="field"><label for="fStatus">Status</label>
         <select id="fStatus"></select></div>
@@ -849,12 +854,12 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
   const PRIO_RANK = { asap: -1, vhigh: 0, high: 1, med: 2, low: 3 };
   const PRIO = { asap: "ASAP", vhigh: "Very high", high: "High", med: "Medium", low: "Low" };
   const COMPANIES = ["ICARO", "Private", "scdsoft", "smarterSec", "Spinifex"];
-  const FIELD = { title: "Item subject", status: "Status", prio: "Priority", company: "Company", category: "Category", due: "Due", notes: "Notes", attachments: "Attachments" };
+  const FIELD = { title: "Item subject", status: "Status", prio: "Priority", company: "Company", assigned: "Assigned to", category: "Category", due: "Due", notes: "Notes", attachments: "Attachments" };
   const LOG_PAGE = 50;
   // Label sets that switch with the language (keys stay the same)
   const LABELS = {
     prio: { asap: ["ASAP", "ASAP"], vhigh: ["Very high", "Sehr hoch"], high: ["High", "Hoch"], med: ["Medium", "Mittel"], low: ["Low", "Niedrig"] },
-    field: { title: ["Item subject", "Betreff"], status: ["Status", "Status"], prio: ["Priority", "Priorität"], company: ["Company", "Firma"], category: ["Category", "Kategorie"], due: ["Due", "Fälligkeit"], notes: ["Notes", "Notizen"], attachments: ["Attachments", "Anhänge"] },
+    field: { title: ["Item subject", "Betreff"], status: ["Status", "Status"], prio: ["Priority", "Priorität"], company: ["Company", "Firma"], assigned: ["Assigned to", "Zugewiesen an"], category: ["Category", "Kategorie"], due: ["Due", "Fälligkeit"], notes: ["Notes", "Notizen"], attachments: ["Attachments", "Anhänge"] },
     role: { admin: ["Admin", "Admin"], member: ["Member", "Mitglied"], readonly: ["Read-only", "Nur lesen"] },
     test: { admin: ["Test Admin", "Test-Admin"], member: ["Test Member", "Test-Mitglied"], readonly: ["Test Read-only", "Test-Nur-lesen"] },
   };
@@ -1100,6 +1105,9 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
       }
     } catch (_) {} finally { numbering = false; }
   }
+  // "Assigned to": mail addresses separated by ; (as in Outlook; , and line breaks work too)
+  const MAIL_RE = /^[^\s@<>()",;:]+@[^\s@<>()",;:]+\.[^\s@<>()",;:]{2,}$/;
+  const splitMails = (v) => { const seen = new Set(); return String(v || "").split(/[;,\r\n]+/).map((x) => x.trim()).filter((x) => x && !seen.has(x.toLowerCase()) && seen.add(x.toLowerCase())); };
   const cleanItem = (id, d) => ({
     id,
     num: okNum(+d.num) ? +d.num : 0,
@@ -1108,6 +1116,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
     prio: PRIO[d.prio] ? d.prio : "med",
     category: s(d.category, 60),
     company: s(d.company, 60),
+    assigned: splitMails(d.assigned).filter((a) => MAIL_RE.test(a)).slice(0, 20).join("; "),
     due: /^\d{4}-\d{2}-\d{2}$/.test(d.due || "") ? d.due : "",
     dueTime: /^\d{2}:\d{2}$/.test(d.dueTime || "") ? d.dueTime : "",
     rep: cleanRep(d.rep),
@@ -1233,7 +1242,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
       if (catSet ? !catSet.has(i.category) : catSel.value && i.category !== catSel.value) return false;
       if ($("comp").value && i.company !== $("comp").value) return false;
       if (queryIds && !queryIds.has(i.id)) return false;
-      if (q && !((i.num || "") + " " + i.title + " " + i.notes + " " + i.category + " " + i.company).toLowerCase().includes(q)) return false;
+      if (q && !((i.num || "") + " " + i.title + " " + i.notes + " " + i.category + " " + i.company + " " + (i.assigned || "")).toLowerCase().includes(q)) return false;
       return true;
     });
     renderSortUi();
@@ -1246,6 +1255,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
       : k === "prio" ? PRIO_RANK[i.prio] ?? null
       : k === "company" ? i.company || null
       : k === "category" ? i.category || null
+      : k === "assigned" ? i.assigned || null
       : k === "due" ? nd.get(i.id)
       : k === "created" ? i.createdAt || null
       : k === "updated" ? i.updatedAt || null : null;
@@ -1265,7 +1275,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
 
     const tb = $("rows");
     if (!list.length) {
-      const td = el("td", "empty"); td.colSpan = 8;
+      const td = el("td", "empty"); td.colSpan = 9;
       td.append(el("strong", null, items.length ? L("No items match", "Keine passenden Einträge") : L("No items yet", "Noch keine Einträge")),
         el("span", null, items.length ? L("Change the status, category or search.", "Ändern Sie Status, Kategorie oder Suche.") : canWrite ? L("Add the first task or follow-up with New on an overview card.", "Legen Sie die erste Aufgabe mit „Neu“ auf einer Übersichtskachel an.") : L("Nothing has been added yet.", "Es wurde noch nichts angelegt.")));
       const tr = el("tr"); tr.append(td); tb.replaceChildren(tr); return;
@@ -1291,6 +1301,9 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
       const pr = el("td"); pr.append(el("span", "prio " + it.prio, PRIO[it.prio]));
       const comp = el("td", "hide-sm" + (it.company ? "" : " dash"), it.company || "-");
       const cat = el("td", "hide-sm" + (it.category ? "" : " dash"), it.category || "-");
+      const asg = el("td", "hide-sm assigned" + (it.assigned ? "" : " dash"));
+      if (it.assigned) splitMails(it.assigned).forEach((a) => asg.append(el("span", null, a)));
+      else asg.textContent = "-";
       const late = isLate(it);
       let due;
       if (it.rep) {
@@ -1311,7 +1324,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
         b.type = "button"; b.dataset.delItem = it.id; b.setAttribute("aria-label", (armed ? L("Confirm delete of ", "Löschen bestätigen: ") : L("Delete ", "Löschen: ")) + it.title);
         act.append(b);
       }
-      tr.append(el("td", "num mono", numText(it)), c0, t, pr, comp, cat, due, act);
+      tr.append(el("td", "num mono", numText(it)), c0, t, pr, comp, cat, asg, due, act);
       return tr;
     }));
   }
@@ -1319,12 +1332,12 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
   // ---------- multi-column sort ----------
   // The sort is an ordered list of levels {k: column, d: 1 ascending | -1 descending},
   // stored per card as "due:a,prio:a". The old single presets still load.
-  const SORT_COLS = ["num", "status", "title", "prio", "company", "category", "due", "created", "updated"];
+  const SORT_COLS = ["num", "status", "title", "prio", "company", "category", "assigned", "due", "created", "updated"];
   const SORT_PRESET = { due: "due:a,prio:a", prio: "prio:a,due:a", new: "created:d", upd: "updated:d", title: "title:a", num: "num:a" };
-  const HEAD_COLS = ["num", "status", "title", "prio", "company", "category", "due"];   // the table's columns, in order
+  const HEAD_COLS = ["num", "status", "title", "prio", "company", "category", "assigned", "due"];   // the table's columns, in order
   const colName = (k) => ({
     num: L("No.", "Nr."), status: "Status", title: L("Item", "Eintrag"), prio: L("Priority", "Priorität"),
-    company: L("Company", "Firma"), category: L("Category", "Kategorie"), due: L("Due", "Fällig"),
+    company: L("Company", "Firma"), category: L("Category", "Kategorie"), assigned: L("Assigned to", "Zugewiesen an"), due: L("Due", "Fällig"),
     created: L("Created", "Angelegt"), updated: L("Changed", "Geändert"),
   })[k];
   const firstDir = (k) => (k === "created" || k === "updated" ? -1 : 1);   // dates of change: newest first
@@ -1369,7 +1382,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
 
     const tr = el("tr");
     HEAD_COLS.forEach((k) => {
-      const th = el("th", k === "company" || k === "category" ? "hide-sm" : null);
+      const th = el("th", k === "company" || k === "category" || k === "assigned" ? "hide-sm" : null);
       const n = sortLv.findIndex((x) => x.k === k), lv = sortLv[n];
       const b = el("button", "thsort" + (lv ? " on" : "")); b.type = "button"; b.dataset.sortCol = k;
       b.append(document.createTextNode(colName(k)));
@@ -1970,8 +1983,8 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
   function exportData(kind) {
     const day = todayStr();
     if (kind === "items") {
-      const rows = [[L("No.", "Nr."), FIELD.title, FIELD.status, FIELD.prio, FIELD.company, FIELD.category, FIELD.due, FIELD.notes, FIELD.attachments, L("Created", "Angelegt"), L("Last changed", "Zuletzt geändert")]];
-      [...items].sort((a, b) => (a.num || Infinity) - (b.num || Infinity)).forEach((i) => rows.push([numText(i), i.title, stLabel(i.status), PRIO[i.prio], i.company, i.category, dueText(i) || L("Open end", "Offenes Ende"), i.notes, attNames(i.attachments), stamp(i.createdAt), stamp(i.updatedAt)]));
+      const rows = [[L("No.", "Nr."), FIELD.title, FIELD.status, FIELD.prio, FIELD.company, FIELD.category, FIELD.assigned, FIELD.due, FIELD.notes, FIELD.attachments, L("Created", "Angelegt"), L("Last changed", "Zuletzt geändert")]];
+      [...items].sort((a, b) => (a.num || Infinity) - (b.num || Infinity)).forEach((i) => rows.push([numText(i), i.title, stLabel(i.status), PRIO[i.prio], i.company, i.category, i.assigned || "", dueText(i) || L("Open end", "Offenes Ende"), i.notes, attNames(i.attachments), stamp(i.createdAt), stamp(i.updatedAt)]));
       return saveFile("trackerapp-items-" + day + ".csv", csv(rows));
     }
     if (kind === "log") {
@@ -2080,6 +2093,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
     const it = id ? items.find((i) => i.id === id) : null;
     $("dlgTitle").textContent = it ? (canWrite ? L("Edit item", "Eintrag bearbeiten") : L("Item", "Eintrag")) + (it.num ? " " + it.num : "") : L("New item", "Neuer Eintrag");
     $("fTitle").value = it ? it.title : "";
+    $("fAssign").value = it ? it.assigned || "" : "";
     const fs = $("fStatus");
     fs.replaceChildren(...statusDefs.map((x) => new Option(STATUS[x.id], x.id)));
     if (it && !stDef(it.status)) fs.append(new Option(stLabel(it.status), it.status));   // a status that was removed meanwhile
@@ -2311,9 +2325,14 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
     const html = cleanHtml($("fNotes").innerHTML), text = htmlToText(html);
     if (html.length > 200000) { $("fErr").textContent = L("The notes are too long. Shorten them or move content into an attachment.", "Die Notizen sind zu lang. Kürzen Sie sie oder legen Sie Inhalte als Anhang ab."); $("fErr").hidden = false; return; }
     const atts = editAtts.filter((a) => !a.pending).map(cleanAtt).filter(Boolean);
+    const assignList = splitMails($("fAssign").value), badMail = assignList.filter((a) => !MAIL_RE.test(a));
+    if (badMail.length || assignList.length > 20) {
+      $("fErr").textContent = badMail.length ? L("Not a mail address: ", "Keine Mailadresse: ") + badMail.slice(0, 3).join("; ") : L("At most 20 addresses.", "Höchstens 20 Adressen.");
+      $("fErr").hidden = false; $("fAssign").focus(); return;
+    }
     const sched = readSched();
     if (sched.err) { $("fErr").textContent = sched.err; $("fErr").hidden = false; return; }
-    const next = { title, status: $("fStatus").value, prio: $("fPrio").value, company: $("fCompany").value, category: $("fCat").value.trim(), due: sched.due, dueTime: sched.dueTime, rep: sched.rep,
+    const next = { title, status: $("fStatus").value, prio: $("fPrio").value, company: $("fCompany").value, assigned: assignList.join("; "), category: $("fCat").value.trim(), due: sched.due, dueTime: sched.dueTime, rep: sched.rep,
       notes: text, notesHtml: text || /<img/i.test(html) ? html : "", attachments: atts };
     const id = editingId || "i" + now.toString(36) + Math.random().toString(36).slice(2, 7);
     // Compare as text; attachments by their names
@@ -2794,6 +2813,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
   prio >= high                asap, very high, high, medium, low
   status = doing              or status in (open, doing)
   category = "Server"         company ~ acme  (~ = contains)
+  assigned ~ "anna@"          assigned = none
   due <= today+7              dates: 2026-12-24, today, today-3
   due = none                  no due date
 Then optionally:  sort by due desc, prio   limit 50
@@ -2804,13 +2824,14 @@ German works too: überfällig und prio >= hoch sortiere nach fällig`;
   prio >= hoch                asap, sehr hoch, hoch, mittel, niedrig
   status = doing              oder status in (open, doing)
   kategorie = "Server"        firma ~ acme  (~ = enthält)
+  zugewiesen ~ "anna@"        zugewiesen = leer
   fällig <= heute+7           Datum: 2026-12-24, heute, heute-3
   fällig = leer               ohne Fälligkeit
 Danach optional:  sortiere nach fällig absteigend, prio   max 50
 Englisch geht auch: overdue and prio >= high sort by due`;
   const JS_HELP = `// JavaScript (Admins). Gets items and today ("YYYY-MM-DD"), returns the items to keep.
 // Item fields: id num title notes status statusName closed prio prioRank company category
-//              due dueTime repeating overdue created updated attachments
+//              assigned ("a@x.de; b@y.de") due dueTime repeating overdue created updated attachments
 return items.filter(i => i.overdue && i.prioRank <= 2)
             .sort((a, b) => a.due.localeCompare(b.due));`;
 

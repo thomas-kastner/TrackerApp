@@ -10,6 +10,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { q, tx, pool, migrate } from "./db.js";
 import { cleanNotesHtml } from "./sanitize.js";
+import { cleanAssigned } from "./api.js";
 import { cleanRep, DATE_RE, TIME_RE } from "./schedule.js";
 import { cleanStatusList, loadStatuses, saveStatuses, firstOpen } from "./statuses.js";
 
@@ -103,12 +104,12 @@ await tx(async (c) => {
     const html = cleanNotesHtml(it.notesHtml || "");
     stats.missingImages += [...html.matchAll(/data-asset="([a-f0-9]{32})"/g)].filter((m) => !known.has(m[1])).length;
     const rep = cleanRep(it.rep);
-    const r = await c.query(`insert into items (id, title, status, prio, company, category, due, due_time, rep, notes, notes_html, attachments, created_at, updated_at, num)
-                             values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) on conflict do nothing`, [
+    const r = await c.query(`insert into items (id, title, status, prio, company, category, due, due_time, rep, notes, notes_html, attachments, created_at, updated_at, num, assigned)
+                             values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) on conflict do nothing`, [
       id, str(it.title, 200).trim() || "(untitled)", statusList.some((x) => x.id === it.status) ? it.status : firstOpen(statusList), PRIOS.includes(it.prio) ? it.prio : "med",
       str(it.company, 60), str(it.category, 60), !rep && DATE_RE.test(it.due || "") ? it.due : null, !rep && TIME_RE.test(it.dueTime || "") ? it.dueTime : "",
       rep ? JSON.stringify(rep) : null, str(it.notes, 20000), html,
-      JSON.stringify(atts.map((a) => ({ id: a.id, name: str(a.name, 200), size: +a.size || 0, type: str(a.type, 100) }))), ts(it.createdAt), ts(it.updatedAt), nums.get(id),
+      JSON.stringify(atts.map((a) => ({ id: a.id, name: str(a.name, 200), size: +a.size || 0, type: str(a.type, 100) }))), ts(it.createdAt), ts(it.updatedAt), nums.get(id), cleanAssigned(it.assigned, false),
     ]);
     stats.items += r.rowCount;
   }

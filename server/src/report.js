@@ -2,8 +2,8 @@
 import ExcelJS from "exceljs";
 
 const T = {
-  en: { sheet: "Items", num: "No.", title: "Subject", status: "Status", prio: "Priority", company: "Company", category: "Category", due: "Due", time: "Time", overdue: "Overdue", created: "Created", updated: "Changed", yes: "yes" },
-  de: { sheet: "Einträge", num: "Nr.", title: "Betreff", status: "Status", prio: "Priorität", company: "Firma", category: "Kategorie", due: "Fällig", time: "Uhrzeit", overdue: "Überfällig", created: "Angelegt", updated: "Geändert", yes: "ja" },
+  en: { sheet: "Items", num: "No.", title: "Subject", status: "Status", prio: "Priority", company: "Company", category: "Category", assigned: "Assigned to", due: "Due", time: "Time", overdue: "Overdue", created: "Created", updated: "Changed", yes: "yes" },
+  de: { sheet: "Einträge", num: "Nr.", title: "Betreff", status: "Status", prio: "Priorität", company: "Firma", category: "Kategorie", assigned: "Zugewiesen an", due: "Fällig", time: "Uhrzeit", overdue: "Überfällig", created: "Angelegt", updated: "Geändert", yes: "ja" },
 };
 const asDate = (v) => (v ? new Date(v + "T00:00:00Z") : null);
 
@@ -19,6 +19,7 @@ export async function itemsWorkbook(views, lang, title) {
     { header: t.prio, key: "prio", width: 12 },
     { header: t.company, key: "company", width: 16 },
     { header: t.category, key: "category", width: 18 },
+    { header: t.assigned, key: "assigned", width: 30 },
     { header: t.due, key: "due", width: 12, style: { numFmt: de ? "dd.mm.yyyy" : "yyyy-mm-dd" } },
     { header: t.time, key: "time", width: 8 },
     { header: t.overdue, key: "overdue", width: 11 },
@@ -28,7 +29,7 @@ export async function itemsWorkbook(views, lang, title) {
   for (const v of views) {
     const row = ws.addRow({
       num: v.num, title: v.title, status: de ? v.statusNameDe : v.statusName, prio: de ? v.prioNameDe : v.prioName,
-      company: v.company, category: v.category, due: asDate(v.due), time: v.dueTime || "", overdue: v.overdue ? t.yes : "",
+      company: v.company, category: v.category, assigned: v.assigned || "", due: asDate(v.due), time: v.dueTime || "", overdue: v.overdue ? t.yes : "",
       created: asDate(v.created), updated: asDate(v.updated),
     });
     if (v.overdue) row.getCell("overdue").font = { color: { argb: "FFB00020" }, bold: true };
@@ -50,7 +51,7 @@ export const HTML_ROWS = 500;
 export function itemsHtml(views, lang, { intro = [], outro = [], link = "" } = {}) {
   const t = T[lang] || T.de, de = lang !== "en";
   const cols = [
-    ["num", t.num, "right"], ["title", t.title], ["status", t.status], ["prio", t.prio], ["company", t.company], ["category", t.category],
+    ["num", t.num, "right"], ["title", t.title], ["status", t.status], ["prio", t.prio], ["company", t.company], ["category", t.category], ["assigned", t.assigned],
     ["due", t.due], ["time", t.time], ["overdue", t.overdue], ["created", t.created], ["updated", t.updated],
   ];
   const cell = "padding:4px 8px;border:1px solid #d0d7de;vertical-align:top;";
@@ -58,7 +59,7 @@ export function itemsHtml(views, lang, { intro = [], outro = [], link = "" } = {
   const rows = views.slice(0, HTML_ROWS).map((v, n) => {
     const val = {
       num: v.num, title: v.title, status: de ? v.statusNameDe : v.statusName, prio: de ? v.prioNameDe : v.prioName,
-      company: v.company, category: v.category, due: fmtDay(v.due, de), time: v.dueTime || "", overdue: v.overdue ? t.yes : "",
+      company: v.company, category: v.category, assigned: v.assigned || "", due: fmtDay(v.due, de), time: v.dueTime || "", overdue: v.overdue ? t.yes : "",
       created: fmtDay(v.created, de), updated: fmtDay(v.updated, de),
     };
     const bg = n % 2 ? "background:#f6f8fa;" : "";

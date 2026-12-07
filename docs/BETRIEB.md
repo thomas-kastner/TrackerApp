@@ -93,6 +93,7 @@ Beispiel „jeden Werktag um 6:00 die überfälligen Einträge“: Wann = Werkta
 | `prio >= hoch` | asap, sehr hoch, hoch, mittel, niedrig (`>=` heißt „mindestens so wichtig“) |
 | `status = doing`, `status in (open, doing)` | Status-ID oder -Name |
 | `kategorie = "Server"`, `firma ~ acme` | `~` enthält, `!~` enthält nicht |
+| `zugewiesen ~ "anna@"`, `zugewiesen = leer` | Feld „Zugewiesen an“ (Mailadressen, getrennt mit `;`) |
 | `fällig <= heute+7`, `fällig = leer` | Datum `2026-12-24`, `heute`, `heute-3`; `leer` = ohne Fälligkeit |
 | `und`, `oder`, `nicht`, Klammern | Verknüpfung |
 | `sortiere nach fällig absteigend, prio` `max 50` | Reihenfolge und Anzahl, am Ende |

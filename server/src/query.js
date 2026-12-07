@@ -5,7 +5,7 @@
 //   overdue and prio >= high
 //   status in (open, backlog) and category = "Research" and due <= today+7
 //   not closed and (company = smarterSec or title ~ "SAP") sort by due, prio desc limit 20
-// Fields:  num title notes status prio company category due created updated attachments
+// Fields:  num title notes status prio company category assigned due created updated attachments
 // Flags:   overdue open closed repeating
 // Compare: = != < <= > >= ~ (contains) !~ (does not contain) in (a, b)   Values: "text", 12, 2026-12-24, today, today+3, none
 import { getQuickJS, shouldInterruptAfterDeadline } from "quickjs-emscripten";
@@ -33,7 +33,7 @@ export async function itemViews() {
       id: it.id, num: it.num, title: it.title, notes: it.notes, status: it.status,
       statusName: s ? s.en : it.status, statusNameDe: s ? s.de || s.en : it.status, closed,
       prio: it.prio, prioRank: PRIO_ORDER.indexOf(it.prio), prioName: (PRIO_NAME[it.prio] || [it.prio])[0], prioNameDe: (PRIO_NAME[it.prio] || [, it.prio])[1],
-      company: it.company, category: it.category,
+      company: it.company, category: it.category, assigned: it.assigned,
       due: n ? ymd(n) : null, dueTime: it.rep ? it.rep.t || "" : it.dueTime || "", repeating: !!it.rep,
       overdue: !closed && !it.rep && !!it.due && nextDue(it, new Date(0)) < now,
       created: ymd(new Date(it.createdAt)), updated: ymd(new Date(it.updatedAt)), attachments: it.attachments.length,
@@ -47,6 +47,7 @@ const FIELDS = {
   title: "title", betreff: "title", subject: "title", notes: "notes", notizen: "notes",
   status: "status", prio: "prio", priority: "prio", "priorität": "prio", prioritaet: "prio",
   company: "company", firma: "company", category: "category", kategorie: "category",
+  assigned: "assigned", zugewiesen: "assigned",
   due: "due", "fällig": "due", faellig: "due", created: "created", angelegt: "created", updated: "updated", changed: "updated", "geändert": "updated", geaendert: "updated",
   attachments: "attachments", "anhänge": "attachments", anhaenge: "attachments",
 };
@@ -110,7 +111,7 @@ export function parseQuery(src) {
         return { k: "cmp", field, op: o.v, v };
       }
       if (FLAGS[w]) { next(); return { k: "flag", f: FLAGS[w] }; }
-      throw qerr(`Unknown field "${t.v}". Fields: num title notes status prio company category due created updated attachments; flags: overdue open closed repeating`);
+      throw qerr(`Unknown field "${t.v}". Fields: num title notes status prio company category assigned due created updated attachments; flags: overdue open closed repeating`);
     }
     throw qerr(`Unexpected "${t.v}"${where()}`);
   };
@@ -155,7 +156,7 @@ function evalQuery(ast, views, statuses) {
       if (e.field === "prio") e.ranks = vals.map(prioRank);
       if (["num", "attachments"].includes(e.field)) e.nums = vals.map((v) => num(v, e.field));
       if (["due", "created", "updated"].includes(e.field)) vals.forEach((v) => { if (v !== null && !/^\d{4}-\d{2}-\d{2}$/.test(String(v))) throw qerr(`${e.field} needs a date like 2026-12-24, today or today+7`); });
-      if (["~", "!~"].includes(e.op) && !["title", "notes", "company", "category"].includes(e.field)) throw qerr("~ and !~ work on title, notes, company and category");
+      if (["~", "!~"].includes(e.op) && !["title", "notes", "company", "category", "assigned"].includes(e.field)) throw qerr("~ and !~ work on title, notes, company, category and assigned");
     }
   };
   prep(ast.expr);
