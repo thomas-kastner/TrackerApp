@@ -1256,8 +1256,9 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
     };
     cardRows().forEach((r) => row(r.label, r.ids.reduce((n, id) => n + (st.by[id] || 0), 0), r.filter));
     const closedIds = statusDefs.filter((x) => x.closed).map((x) => x.id);
+    // "Overall items" adds up the rows above it (the items not done); Done comes after it
+    row(L("Overall items", "Einträge gesamt"), st.active, "active", false, true);
     if (closedIds.length && !cardRows().some((r) => r.ids.some((id) => closedIds.includes(id)))) row(L("Done", "Erledigt"), closedIds.reduce((n, id) => n + (st.by[id] || 0), 0), closedIds.length === 1 ? closedIds[0] : "closed");
-    row(L("Overall items", "Einträge gesamt"), st.total, "all", false, true);
     c.append(dl);
     const nb = el("button", "btn btn-accent btn-sm card-new", L("New", "Neu")); nb.type = "button"; nb.hidden = !canWrite;
     nb.title = L("New item", "Neuer Eintrag") + (newCat ? " – " + newCat : "");
