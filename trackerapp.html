@@ -135,9 +135,11 @@ section > h2 small { font-size: 0.8125rem; font-weight: 400; color: var(--muted)
 .kv dt { color: var(--muted); }
 .kv dd { margin: 0; text-align: right; font-family: var(--font-mono); font-weight: 500; color: var(--heading); font-variant-numeric: tabular-nums; }
 .kv dd.bad { color: var(--bad-fg); }
-.card .asof { font-size: 0.75rem; color: var(--muted); margin-top: auto; padding-top: 6px; }
+.card .asof { font-size: 0.75rem; color: var(--muted); }
+.card .kv dt .link { padding: 0; font: inherit; color: inherit; text-align: left; }
+.card .kv dt .link:hover, .card .kv dt .link:focus-visible { color: var(--teal); text-decoration: underline; }
 .card .links { display: flex; flex-wrap: wrap; gap: 6px 14px; }
-.card-foot { margin-top: auto; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.card-foot { margin-top: auto; padding-top: 6px; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .card-new { flex: none; }
 
 /* Status chips */
@@ -1204,7 +1206,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
       if (!r) rows.push((r = { key: x.row.toLowerCase(), text: x.row, ids: [] }));
       r.ids.push(x.id);
     });
-    return rows.map((r) => ({ label: rowLabel(r.text), ids: r.ids }));
+    return rows.map((r) => ({ label: rowLabel(r.text), ids: r.ids, filter: r.ids.length === 1 ? r.ids[0] : "row:" + r.key }));
   }
   // Parts of a row name that are status names read in the viewer's language ("Started / In progress" → "Begonnen / In Arbeit")
   const rowLabel = (t) => t.split(/\s*\/\s*/).map((p) => {
@@ -1221,19 +1223,22 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
     c.append(h);
     if (desc) c.append(el("p", "desc", desc));
     const dl = el("dl", "kv");
-    const row = (k, v, bad, strong) => { dl.append(el("dt", strong ? "total" : null, k)); const dd = el("dd", [bad ? "bad" : "", strong ? "total" : ""].join(" ").trim() || null, String(v)); dl.append(dd); };
-    cardRows().forEach((r) => row(r.label, r.ids.reduce((n, id) => n + (st.by[id] || 0), 0)));
-    row(L("Overdue", "Überfällig"), st.late, st.late > 0); row(L("Overall items", "Einträge gesamt"), st.total, false, true);
+    const row = (k, v, f, bad, strong) => {
+      const dt = el("dt", strong ? "total" : null), b = el("button", "link", k);
+      b.type = "button"; b.title = L("Show these items", "Diese Einträge anzeigen");
+      b.setAttribute("aria-label", k + " (" + v + ") – " + (title || "") + ": " + b.title);
+      b.addEventListener("click", () => onShow(f));
+      dt.append(b); dl.append(dt);
+      dl.append(el("dd", [bad ? "bad" : "", strong ? "total" : ""].join(" ").trim() || null, String(v)));
+    };
+    cardRows().forEach((r) => row(r.label, r.ids.reduce((n, id) => n + (st.by[id] || 0), 0), r.filter));
+    row(L("Overdue", "Überfällig"), st.late, "late", st.late > 0); row(L("Overall items", "Einträge gesamt"), st.total, "all", false, true);
     c.append(dl);
-    c.append(el("div", "asof", st.last ? L("Last change ", "Letzte Änderung ") + stamp(st.last) : L("No changes yet", "Noch keine Änderungen")));
-    const links = el("div", "links");
-    const a = el("button", "link", L("Show items", "Einträge anzeigen")); a.type = "button"; a.addEventListener("click", onShow);
-    links.append(a);
-    if (st.late) { const b = el("button", "link", L("Show overdue", "Überfällige anzeigen")); b.type = "button"; b.addEventListener("click", () => onShow("late")); links.append(b); }
     const nb = el("button", "btn btn-accent btn-sm card-new", L("New", "Neu")); nb.type = "button"; nb.hidden = !canWrite;
     nb.title = L("New item", "Neuer Eintrag") + (newCat ? " – " + newCat : "");
     nb.addEventListener("click", () => openEditor(null, newCat));
-    const foot = el("div", "card-foot"); foot.append(links, nb);
+    const foot = el("div", "card-foot");
+    foot.append(el("div", "asof", st.last ? L("Last change ", "Letzte Änderung ") + stamp(st.last) : L("No changes yet", "Noch keine Änderungen")), nb);
     c.append(foot);
     return c;
   }
@@ -1252,7 +1257,8 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
   }
   function jump(cat, f) {
     prefCat = cat; applyCard();
-    if (f === "late") { $("statusF").value = "late"; remember(); }
+    // a card link shows exactly what the card counts: its status filter, no company filter
+    if (f && okVal("statusF", f)) { $("statusF").value = f; $("comp").value = ""; remember(); }
     prefs.last = cardKey(); prefsTouched = true;
     renderItems(); savePrefs(); $("itH").scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
   }
@@ -1273,6 +1279,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
     const list = items.filter((i) => {
       if (f === "active" && isClosed(i)) return false;
       if (stDef(f) && i.status !== f) return false;
+      if (f.startsWith("row:")) { const r = cardRows().find((x) => x.filter === f); if (r && !r.ids.includes(i.status)) return false; }
       if (f === "late" && !isLate(i)) return false;
       if (catSet ? !catSet.has(i.category) : catSel.value && i.category !== catSel.value) return false;
       if ($("comp").value && i.company !== $("comp").value) return false;
@@ -1849,7 +1856,8 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
     const extra = () => [new Option(L("Not done", "Nicht erledigt"), "active"), new Option(L("Overdue", "Überfällig"), "late")];
     [$("statusF"), $("setDefStatus")].forEach((sel) => {
       const v = sel.value;
-      sel.replaceChildren(new Option(L("All statuses", "Alle Status"), "all"), ...statusDefs.map((x) => new Option(STATUS[x.id], x.id)), ...extra());
+      const rows = cardRows().filter((r) => r.ids.length > 1).map((r) => new Option(r.label, r.filter));
+      sel.replaceChildren(new Option(L("All statuses", "Alle Status"), "all"), ...statusDefs.map((x) => new Option(STATUS[x.id], x.id)), ...rows, ...extra());
       sel.value = [...sel.options].some((o) => o.value === v) ? v : "all";
     });
     const want = (prefs.cards[cardKey()] || {}).status;   // a remembered filter on a status that has only just loaded
@@ -2615,12 +2623,12 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
     if (!p || typeof p !== "object") return;
     const cards = {};
     if (p.cards && typeof p.cards === "object") Object.entries(p.cards).slice(0, 100).forEach(([k, v]) => {
-      if (v && typeof v === "object") cards[s(k, 60)] = { status: s(v.status, 20), comp: s(v.comp, 60), sort: s(v.sort, 200) };
+      if (v && typeof v === "object") cards[s(k, 60)] = { status: s(v.status, 80), comp: s(v.comp, 60), sort: s(v.sort, 200) };
     });
     const d = p.display && typeof p.display === "object" ? p.display : {};
     const display = {
       theme: ["light", "dark"].includes(d.theme) ? d.theme : "system",
-      defStatus: s(d.defStatus, 20), defSort: s(d.defSort, 20),
+      defStatus: s(d.defStatus, 80), defSort: s(d.defSort, 20),
       hideLog: d.hideLog === true, hideUsers: d.hideUsers === true,
       lang: d.lang === "de" || d.lang === "en" ? d.lang : "",
       noReminders: d.noReminders === true,
