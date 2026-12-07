@@ -67,6 +67,31 @@ Admins legen die Status unter Einstellungen → **Status** fest: Name (englisch 
 
 Jeder Eintrag hat eine eindeutige 5-stellige Nummer (10001–99999). Der Server vergibt sie beim Anlegen: immer die kleinste freie Nummer, Lücken durch gelöschte Einträge werden also zuerst wieder belegt. Beim Update auf diese Version werden vorhandene Einträge einmalig in der Reihenfolge ihres Anlegens durchnummeriert. Beim Import bleibt eine Nummer aus der Exportdatei erhalten, wenn sie noch frei ist; sonst bekommt der Eintrag die nächste freie.
 
+## Jobs, Mail und Abfragen
+
+**Mailserver** (Einstellungen → **Mail**, nur Admins): SMTP-Server, Port, SSL, Benutzer, Kennwort und Absender. Das Kennwort wird mit AES-256-GCM verschlüsselt in der Datenbank gespeichert; der Schlüssel kommt aus `APP_SECRET` in `.env` (ohne `APP_SECRET` aus `OIDC_CLIENT_SECRET`). Wird `APP_SECRET` geändert, muss das Kennwort neu eingegeben werden. Ohne Eintrag hier gelten `SMTP_*` aus `.env`. Die Einstellungen gelten für Jobs und Erinnerungen; „Testmail senden“ prüft sie.
+
+**Jobs** (Einstellungen → **Jobs**): Ein Job wählt zu einer festen Zeit (täglich, werktags, an bestimmten Wochentagen oder monatlich an einem Tag, jeweils mit Uhrzeit) Einträge aus und mailt sie an frei eingetragene Adressen (höchstens 20), mit Excel-Datei im Anhang und den ersten 20 Einträgen im Mailtext. Mitglieder legen eigene Jobs an und verwalten sie, Admins alle. „Jetzt ausführen“ sendet sofort; „Läufe“ zeigt die letzten 50 Läufe mit Ergebnis. Der Server prüft jede Minute, welche Jobs fällig sind; war er zur geplanten Zeit mehr als 6 Stunden nicht erreichbar, wird der Lauf als „verpasst“ vermerkt statt nachträglich gesendet. Im Betreff stehen Platzhalter zur Verfügung: `{name}`, `{count}`, `{overdue}`, `{date}`.
+
+Beispiel „jeden Werktag um 6:00 die überfälligen Einträge“: Wann = Werktags, um 06:00, Auswahl = `überfällig`.
+
+**Filtersprache** (für Jobs und die Schaltfläche **Abfrage** über der Eintragsliste), deutsch oder englisch:
+
+| Ausdruck | Bedeutung |
+|---|---|
+| `überfällig` / `overdue` | Fälligkeit überschritten, Status nicht abgeschlossen |
+| `offen`, `abgeschlossen`, `wiederkehrend` | nach Art des Status bzw. mit Wiederholung |
+| `prio >= hoch` | asap, sehr hoch, hoch, mittel, niedrig (`>=` heißt „mindestens so wichtig“) |
+| `status = doing`, `status in (open, doing)` | Status-ID oder -Name |
+| `kategorie = "Server"`, `firma ~ acme` | `~` enthält, `!~` enthält nicht |
+| `fällig <= heute+7`, `fällig = leer` | Datum `2026-12-24`, `heute`, `heute-3`; `leer` = ohne Fälligkeit |
+| `und`, `oder`, `nicht`, Klammern | Verknüpfung |
+| `sortiere nach fällig absteigend, prio` `max 50` | Reihenfolge und Anzahl, am Ende |
+
+**JavaScript** (nur Admins) für Fälle, die die Filtersprache nicht abdeckt: Der Code bekommt `items` und `today` und gibt die gewünschten Einträge (oder ihre Nummern) zurück, z. B. `return items.filter(i => i.overdue && i.prioRank <= 2);`. Er läuft in einer abgeschotteten QuickJS-Umgebung ohne Netz-, Datei- oder Datenbankzugriff, höchstens 3 Sekunden und 64 MB.
+
+**Lokal testen:** `docker compose --profile mailtest up -d` startet Mailpit. In Einstellungen → Mail dann Server `mailpit`, Port `1025`, ohne SSL. Alle Mails erscheinen unter http://127.0.0.1:8025.
+
 ## Daten aus claude.ai übernehmen
 
 1. In der claude.ai-Version: Einstellungen → Export → **JSON herunterladen**.
@@ -108,7 +133,7 @@ Mit GitHub Actions baut jeder Push auf `main` und jedes Tag `v*` ein Image `ghcr
 ## Optionale Dienste
 
 - **Virenscan:** in `.env` `CLAMAV_HOST=clamav`, dann `docker compose --profile clamav up -d`. Uploads mit Fund werden abgelehnt.
-- **Erinnerungs-Mails:** `SMTP_*` in `.env` setzen. Erinnert wird die Person, die den Eintrag angelegt hat: mit Uhrzeit `REMINDER_LEAD_MINUTES` vorher, ohne Uhrzeit morgens um 8 Uhr am Fälligkeitstag. Abschaltbar je Person unter Einstellungen → Meine Anzeige.
+- **Erinnerungs-Mails:** Mailserver unter Einstellungen → Mail eintragen (oder `SMTP_*` in `.env`). Erinnert wird die Person, die den Eintrag angelegt hat: mit Uhrzeit `REMINDER_LEAD_MINUTES` vorher, ohne Uhrzeit morgens um 8 Uhr am Fälligkeitstag. Abschaltbar je Person unter Einstellungen → Meine Anzeige.
 - **Monitoring:** `docker compose --profile monitoring up -d`, Uptime Kuma per SSH-Tunnel auf `127.0.0.1:3001`; Monitor auf `https://<host>/healthz`.
 
 ## Sicherheit
@@ -119,6 +144,7 @@ Mit GitHub Actions baut jeder Push auf `main` und jedes Tag `v*` ein Image `ghcr
 - Notizen werden auf dem Server bereinigt (nur Formatierung, eigene Bilder, https-Links). Content-Security-Policy ohne fremde Skripte; Schriften kommen vom eigenen Server (keine Anfragen an Google).
 - Uploads: nur erlaubte Typen, Prüfung der Dateisignatur, Größenlimit, optional Virenscan; Auslieferung nur an angemeldete Personen, ohne Skriptausführung.
 - Das Änderungsprotokoll schreibt der Server selbst (wer, wann, was).
+- Das SMTP-Kennwort wird verschlüsselt gespeichert und nie an die Seite zurückgegeben. JavaScript-Filter dürfen nur Admins anlegen; sie laufen abgeschottet (QuickJS) mit Zeit- und Speichergrenze.
 
 ## Datenschutz (DSGVO)
 

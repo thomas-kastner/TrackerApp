@@ -1,16 +1,19 @@
 // Background work: reminder mails, change log retention, clean-up of sessions and unused files
-import nodemailer from "nodemailer";
 import { config } from "./config.js";
 import { q, pool } from "./db.js";
 import { loadStatuses, closedIds } from "./statuses.js";
 import { itemOut } from "./api.js";
 import { nextDue, ymd } from "./schedule.js";
 import { removeOrphanFiles } from "./files.js";
+import { transport } from "./mail.js";
+import { tickJobs } from "./jobrunner.js";
 
 const p2 = (n) => String(n).padStart(2, "0");
 const hhmm = (d) => `${p2(d.getHours())}:${p2(d.getMinutes())}`;
 
-async function sendReminders(log, mailer) {
+async function sendReminders(log) {
+  const mailer = await transport();   // mail server from Settings → Mail, else SMTP_* from .env
+  if (!mailer) return;
   const now = new Date(), leadMs = config.reminderLeadMinutes * 60e3;
   // Reminders go to the person who created the item; items in a closed status (like Done) get none
   const closed = closedIds((await loadStatuses(pool)).list);
@@ -38,7 +41,7 @@ async function sendReminders(log, mailer) {
       ? `Hallo ${row.uname || ""},\n\nder Eintrag „${it.title}“ ist fällig am ${when}.\n\nIm Tracker öffnen: ${config.publicUrl}/\n\nSie können diese Erinnerungen unter Einstellungen → Meine Anzeige abschalten.`
       : `Hello ${row.uname || ""},\n\nthe item "${it.title}" is due on ${when}.\n\nOpen the tracker: ${config.publicUrl}/\n\nYou can turn these reminders off in Settings → My display.`);
     try {
-      await mailer.sendMail({ from: config.smtp.from, to: row.email, subject, text });
+      await mailer.send({ to: row.email, subject, text });
       log.info({ item: it.id, when }, "reminder sent");
     } catch (e) {
       await q("delete from reminders_sent where item_id = $1 and occurrence = $2", [it.id, at]);   // try again next round
@@ -60,16 +63,13 @@ async function housekeeping(log) {
 
 export function startJobs(log) {
   const safe = (name, fn) => () => fn().catch((e) => log.error({ err: e.message }, `${name} failed`));
-  if (config.smtp) {
-    const mailer = nodemailer.createTransport({
-      host: config.smtp.host, port: config.smtp.port, secure: config.smtp.secure,
-      auth: config.smtp.user ? { user: config.smtp.user, pass: config.smtp.pass } : undefined,
-    });
-    const run = safe("reminders", () => sendReminders(log, mailer));
-    setTimeout(run, 30e3).unref();
-    setInterval(run, 5 * 60e3).unref();
-    log.info("reminder mails on");
-  } else log.info("reminder mails off (no SMTP_HOST)");
+  const run = safe("reminders", () => sendReminders(log));
+  setTimeout(run, 30e3).unref();
+  setInterval(run, 5 * 60e3).unref();
+  // scheduled jobs (Settings → Jobs): checked every minute
+  const tick = safe("jobs", () => tickJobs(log));
+  setTimeout(tick, 20e3).unref();
+  setInterval(tick, 60e3).unref();
   const hk = safe("housekeeping", () => housekeeping(log));
   setTimeout(hk, 60e3).unref();
   setInterval(hk, 60 * 60e3).unref();

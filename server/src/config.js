@@ -35,6 +35,9 @@ export const config = {
   reminderMorningHour: num(env.REMINDER_MORNING_HOUR, 8),
   htmlPath: env.HTML_PATH || new URL("../public/trackerapp.html", import.meta.url).pathname,
   logLevel: env.LOG_LEVEL || "info",
+  // Key for secrets the app stores itself (the SMTP password from Settings → Mail). Falls back to the OIDC secret.
+  appSecret: env.APP_SECRET || need("OIDC_CLIENT_SECRET"),
+  appSecretSet: !!env.APP_SECRET,
 };
 
 export const secureCookies = publicUrl.startsWith("https://");

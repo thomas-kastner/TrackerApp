@@ -6,6 +6,7 @@ import { cleanNotesHtml } from "./sanitize.js";
 import { cleanRep, DATE_RE, TIME_RE } from "./schedule.js";
 import { eventsRoute, closeUser } from "./events.js";
 import { filesRoutes } from "./files.js";
+import { jobsRoutes } from "./jobsapi.js";
 import { cleanStatusList, loadStatuses, saveStatuses, firstOpen, STATUS_ID_RE } from "./statuses.js";
 
 const RANK = { readonly: 0, member: 1, admin: 2 };
@@ -94,6 +95,7 @@ export async function apiRoutes(app) {
 
   eventsRoute(app);
   await filesRoutes(app, { requireRole });
+  await jobsRoutes(app, { requireRole });
 
   app.get("/session", async (req) => ({
     user: { id: req.user.id, username: req.user.username, name: req.user.name, email: req.user.email, role: req.user.role },

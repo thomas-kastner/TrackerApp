@@ -342,6 +342,26 @@ dialog.wide { width: min(640px, calc(100vw - 32px)); }
 .export-rows > div { display: grid; grid-template-columns: 8rem minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .export-rows strong { color: var(--heading); }
 .actions.pad { padding: 12px 20px 16px; }
+#qBtn.on { background: var(--teal); border-color: var(--teal); color: #fff; }
+.toolbar.qrow { align-items: flex-start; }
+.qrow textarea { flex: 1 1 260px; min-height: 2.4rem; resize: vertical; border: 1px solid var(--line); background: var(--card); border-radius: var(--radius); padding: 0.375rem 0.75rem; color: var(--body); font-size: 0.8125rem; }
+.qrow .err, .qrow .qhelp { flex-basis: 100%; margin: 0; }
+.qhelp summary { cursor: pointer; font-size: 0.8125rem; color: var(--muted); }
+.qhelp pre, .job-prev { margin: 6px 0 0; padding: 8px 10px; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); font-family: var(--font-mono); font-size: 0.75rem; white-space: pre-wrap; color: var(--body); }
+.job-prev:empty { display: none; }
+.job-list { max-height: none; }
+.job-row .card-row-top { justify-content: space-between; flex-wrap: wrap; }
+.job-row strong { display: inline-flex; gap: 8px; align-items: center; color: var(--heading); }
+.job-acts { display: flex; flex-wrap: wrap; gap: 6px; }
+.job-meta { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 0.8125rem; color: var(--muted); }
+.job-meta span { overflow-wrap: anywhere; }
+.job-runs { list-style: none; margin: 4px 0 0; padding: 8px 10px; display: grid; gap: 4px; background: var(--tert); border-radius: var(--radius); font-size: 0.8125rem; }
+.job-runs li { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; }
+.job-form { display: grid; gap: 12px; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--tert); }
+.job-sched { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.job-sched select, .job-sched input { border: 1px solid var(--line); background: var(--card); border-radius: var(--radius); padding: 0.3rem 0.6rem; color: var(--body); }
+#jFilter { width: 100%; font-size: 0.8125rem; }
+#mTestTo { flex: 0 1 240px; }
 .cfg-list input:focus, .cfg-add input:focus { outline: 0; border-color: var(--teal); box-shadow: var(--focus); }
 @media (max-width: 640px) { .export-rows > div { grid-template-columns: 1fr auto; } .export-rows .hint { display: none; } .acct .who { max-width: 9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } }
 
@@ -461,6 +481,15 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
           <select id="statusF" aria-label="Status"><option value="all" selected>All statuses</option></select>
           <select id="cat" aria-label="Category" data-de-aria="Kategorie"><option value="">All categories</option></select>
           <select id="comp" aria-label="Company" data-de-aria="Firma"><option value="">All companies</option></select>
+          <button class="btn btn-sm" id="qBtn" type="button" hidden aria-controls="qRow" title="Filter with a query or a script" data-de-title="Mit Abfrage oder Skript filtern">Query</button>
+        </div>
+        <div class="toolbar qrow" id="qRow" hidden>
+          <select id="qKind" aria-label="Kind" data-de-aria="Art"><option value="query" data-de="Filtersprache">Filter language</option><option value="js">JavaScript</option></select>
+          <textarea class="grow mono" id="qText" rows="2" spellcheck="false" placeholder="e.g. overdue and prio >= high" data-de-ph="z. B. überfällig und prio >= hoch" aria-label="Query" data-de-aria="Abfrage"></textarea>
+          <button class="btn btn-primary btn-sm" id="qRun" type="button" data-de="Anwenden">Apply</button>
+          <button class="btn btn-sm" id="qClear" type="button" hidden data-de="Abfrage aufheben">Clear query</button>
+          <p class="err" id="qErr" hidden></p>
+          <details class="qhelp"><summary data-de="Syntax">Syntax</summary><pre id="qHelp"></pre></details>
         </div>
         <div class="toolbar sortbar" id="sortBar" role="group" aria-label="Sort order" data-de-aria="Sortierreihenfolge"></div>
         <div class="scroll">
@@ -629,6 +658,8 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
       <button class="tab" type="button" role="tab" data-tab="categories" aria-selected="false" data-de="Kategorien">Categories</button>
       <button class="tab" type="button" role="tab" data-tab="companies" aria-selected="false" data-de="Firmen">Companies</button>
       <button class="tab" type="button" role="tab" data-tab="statuses" aria-selected="false" data-de="Status">Statuses</button>
+      <button class="tab" type="button" role="tab" data-tab="jobs" aria-selected="false" hidden>Jobs</button>
+      <button class="tab" type="button" role="tab" data-tab="mail" aria-selected="false" hidden>Mail</button>
       <button class="tab" type="button" role="tab" data-tab="export" aria-selected="false">Export</button>
     </div>
 
@@ -688,6 +719,70 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
         <label class="sr" for="newSt" data-de="Neuer Status">New status</label>
         <input id="newSt" maxlength="40" placeholder="New status" autocomplete="off" data-de-ph="Neuer Status">
         <button class="btn btn-primary btn-sm" id="addStBtn" type="button" data-de="Status hinzufügen">Add status</button>
+      </div>
+    </div>
+
+    <div class="tabpanel" data-panel="jobs" role="tabpanel" hidden>
+      <p class="hint" id="jobHint"></p>
+      <ol class="cfg-list job-list" id="jobList"></ol>
+      <div class="cfg-add"><button class="btn btn-primary btn-sm" id="jobNew" type="button" data-de="Neuer Job">New job</button></div>
+      <div class="job-form" id="jobForm" hidden>
+        <div class="grid2">
+          <div class="field"><label for="jName" data-de="Name">Name</label><input id="jName" maxlength="100" autocomplete="off"></div>
+          <div class="field"><label for="jTo" data-de="Empfänger (Komma-getrennt)">Recipients (comma separated)</label><input id="jTo" maxlength="2000" autocomplete="off" placeholder="name@example.com, …"></div>
+        </div>
+        <div class="field"><span class="lbl" data-de="Wann">When</span>
+          <div class="job-sched">
+            <select id="jFreq" aria-label="Repeat" data-de-aria="Wiederholung">
+              <option value="day" data-de="Täglich">Daily</option><option value="workdays" data-de="Werktags (Mo–Fr)">Weekdays (Mon–Fri)</option>
+              <option value="week" data-de="Wöchentlich an">Weekly on</option><option value="month" data-de="Monatlich am Tag">Monthly on day</option>
+            </select>
+            <div class="cat-chips" id="jDays" role="group" aria-label="Weekdays" data-de-aria="Wochentage" hidden></div>
+            <span id="jDomWrap" hidden><select id="jDom" aria-label="Day of month" data-de-aria="Tag im Monat"></select></span>
+            <label for="jTime" data-de="um">at</label><input id="jTime" type="time" value="06:00">
+          </div>
+        </div>
+        <div class="grid2">
+          <div class="field"><label for="jSubject" data-de="Betreff (optional)">Subject (optional)</label><input id="jSubject" maxlength="200" placeholder="{name}: {count} items, {overdue} overdue" data-de-ph="{name}: {count} Einträge, {overdue} überfällig"></div>
+          <div class="field"><label for="jLang" data-de="Sprache der Mail">Mail language</label><select id="jLang"><option value="de">Deutsch</option><option value="en">English</option></select></div>
+        </div>
+        <div class="field"><label for="jFilter" data-de="Auswahl der Einträge">Which items</label>
+          <div class="job-sched"><select id="jKind" aria-label="Kind" data-de-aria="Art"><option value="query" data-de="Filtersprache">Filter language</option><option value="js" data-de="JavaScript (nur Admins)">JavaScript (Admins only)</option></select>
+          <button class="btn btn-sm" id="jPreview" type="button" data-de="Vorschau">Preview</button></div>
+          <textarea id="jFilter" class="mono" rows="4" spellcheck="false"></textarea>
+          <details class="qhelp"><summary data-de="Syntax">Syntax</summary><pre id="jHelp"></pre></details>
+          <pre class="job-prev" id="jPrev"></pre>
+        </div>
+        <div class="checks">
+          <label class="check"><input type="checkbox" id="jEnabled"> <span data-de="Aktiv">Active</span></label>
+          <label class="check"><input type="checkbox" id="jEmpty"> <span data-de="Auch senden, wenn nichts ausgewählt ist">Send even when nothing is selected</span></label>
+        </div>
+        <p class="err" id="jErr" hidden></p>
+        <div class="cfg-add"><button class="btn btn-primary btn-sm" id="jSave" type="button" data-de="Job speichern">Save job</button><button class="btn btn-sm" id="jCancel" type="button" data-de="Abbrechen">Cancel</button></div>
+      </div>
+    </div>
+
+    <div class="tabpanel" data-panel="mail" role="tabpanel" hidden>
+      <p class="hint" id="mailHint"></p>
+      <div id="mailForm">
+        <div class="grid2">
+          <div class="field"><label for="mHost" data-de="SMTP-Server">SMTP server</label><input id="mHost" maxlength="200" autocomplete="off" placeholder="smtp.example.com"></div>
+          <div class="field"><label for="mPort">Port</label><input id="mPort" type="number" min="1" max="65535" value="587"></div>
+          <div class="field"><label for="mUser" data-de="Benutzer">User</label><input id="mUser" maxlength="200" autocomplete="off"></div>
+          <div class="field"><label for="mPass" data-de="Kennwort">Password</label><input id="mPass" type="password" maxlength="500" autocomplete="new-password"></div>
+          <div class="field"><label for="mFrom" data-de="Absender">Sender</label><input id="mFrom" maxlength="200" autocomplete="off" placeholder="TrackerApp <tracker@example.com>"></div>
+        </div>
+        <div class="checks">
+          <label class="check"><input type="checkbox" id="mSecure"> <span data-de="SSL/TLS von Anfang an (meist Port 465; bei 587 aus lassen)">SSL/TLS from the start (usually port 465; leave off for 587)</span></label>
+          <label class="check" hidden><input type="checkbox" id="mClearPass"> <span data-de="Gespeichertes Kennwort entfernen">Remove the saved password</span></label>
+        </div>
+        <p class="hint" data-de="Leerer SMTP-Server und Speichern: die Einstellungen werden entfernt, dann gilt SMTP_* aus der .env-Datei.">Empty SMTP server and Save: the settings are removed and SMTP_* from the .env file applies.</p>
+      </div>
+      <p class="err" id="mErr" hidden></p>
+      <div class="cfg-add">
+        <button class="btn btn-primary btn-sm" id="mSave" type="button" data-de="Speichern">Save</button>
+        <input id="mTestTo" maxlength="200" autocomplete="off" placeholder="Test mail to" data-de-ph="Testmail an" aria-label="Test mail to" data-de-aria="Testmail an">
+        <button class="btn btn-sm" id="mTest" type="button" data-de="Testmail senden">Send test mail</button>
       </div>
     </div>
 
@@ -1119,6 +1214,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
       if (f === "late" && !isLate(i)) return false;
       if (catSet ? !catSet.has(i.category) : catSel.value && i.category !== catSel.value) return false;
       if ($("comp").value && i.company !== $("comp").value) return false;
+      if (queryIds && !queryIds.has(i.id)) return false;
       if (q && !((i.num || "") + " " + i.title + " " + i.notes + " " + i.category + " " + i.company).toLowerCase().includes(q)) return false;
       return true;
     });
@@ -1525,6 +1621,9 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
     renderSettings(); $("setDlg").showModal();
   }
   function renderSettings() {
+    document.querySelector('#setDlg .tab[data-tab="jobs"]').hidden = !srvMode;
+    document.querySelector('#setDlg .tab[data-tab="mail"]').hidden = !(srvMode && isAdmin());
+    if ((setTab === "jobs" && !srvMode) || (setTab === "mail" && !(srvMode && isAdmin()))) setTab = "display";
     document.querySelectorAll("#setDlg .tab").forEach((t) => t.setAttribute("aria-selected", String(t.dataset.tab === setTab)));
     document.querySelectorAll("#setDlg .tabpanel").forEach((p) => { p.hidden = p.dataset.panel !== setTab; });
     const d = prefs.display || {};
@@ -2463,6 +2562,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
     setSync(syncMsg[0], syncMsg[1], syncMsg[2]);
     if (rerender === false) return;
     buildPalettes(); render();
+    if (srvMode) { renderQueryBar(); renderJobs(); }
     if ($("dlg").open) {
       const it = editingId ? items.find((x) => x.id === editingId) : null;
       $("dlgTitle").textContent = it ? (canWrite ? L("Edit item", "Eintrag bearbeiten") : L("Item", "Eintrag")) + (it.num ? " " + it.num : "") : L("New item", "Neuer Eintrag");
@@ -2638,10 +2738,15 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
       if ($("dlg").open && editingId) renderHistory(editingId);
     };
     try { await load(""); live(); } catch (_) { setSync("Can't reach the server", "Server nicht erreichbar", "warn"); }
+    renderQueryBar(); loadJobs();
     let retry = 1000;
     const connect = () => {
       const es = new EventSource("/api/events");
-      es.addEventListener("change", (e) => { let t = ""; try { t = JSON.parse(e.data).topic || ""; } catch (_) {} load(t).catch(() => {}); });
+      es.addEventListener("change", (e) => {
+        let t = ""; try { t = JSON.parse(e.data).topic || ""; } catch (_) {}
+        if (t === "jobs") { loadJobs(); return; }
+        load(t).then(() => { if (queryOn && (t === "" || t === "items" || t === "config")) runQuery(true); }).catch(() => {});
+      });
       es.onopen = () => { if (retry > 1000) load("").catch(() => {}); retry = 1000; live(); };
       es.onerror = () => {
         es.close(); setSync("Reconnecting", "Verbinde neu", "warn");
@@ -2650,6 +2755,279 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
     };
     connect();
   }
+
+  // ---------- query bar, Settings → Jobs and → Mail (server mode only) ----------
+  // The query bar filters the list with the filter language (or JavaScript for Admins); the server evaluates it.
+  let queryIds = null, queryOn = null, jobsData = null, jobEdit = null, jobRunsOpen = null, jobArmed = null, mailData = null;
+  const fmtWhen = (t) => (t ? new Date(t).toLocaleString(lang === "de" ? "de-DE" : "en-GB", { weekday: "short", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "–");
+  const apiMsg = (e) => (e && e.message) || (e && e.code) || L("Something went wrong", "Etwas ist schiefgegangen");
+  const QUERY_HELP_EN = `Conditions, combined with and / or / not and brackets:
+  overdue                     items past their due date
+  open   closed   repeating   by status kind
+  prio >= high                asap, very high, high, medium, low
+  status = doing              or status in (open, doing)
+  category = "Server"         company ~ acme  (~ = contains)
+  due <= today+7              dates: 2026-12-24, today, today-3
+  due = none                  no due date
+Then optionally:  sort by due desc, prio   limit 50
+German works too: überfällig und prio >= hoch sortiere nach fällig`;
+  const QUERY_HELP_DE = `Bedingungen, verknüpft mit und / oder / nicht und Klammern:
+  überfällig                  Einträge nach ihrem Fälligkeitstermin
+  offen   abgeschlossen   wiederkehrend
+  prio >= hoch                asap, sehr hoch, hoch, mittel, niedrig
+  status = doing              oder status in (open, doing)
+  kategorie = "Server"        firma ~ acme  (~ = enthält)
+  fällig <= heute+7           Datum: 2026-12-24, heute, heute-3
+  fällig = leer               ohne Fälligkeit
+Danach optional:  sortiere nach fällig absteigend, prio   max 50
+Englisch geht auch: overdue and prio >= high sort by due`;
+  const JS_HELP = `// JavaScript (Admins). Gets items and today ("YYYY-MM-DD"), returns the items to keep.
+// Item fields: id num title notes status statusName closed prio prioRank company category
+//              due dueTime repeating overdue created updated attachments
+return items.filter(i => i.overdue && i.prioRank <= 2)
+            .sort((a, b) => a.due.localeCompare(b.due));`;
+
+  function renderQueryBar() {
+    $("qBtn").hidden = !srvMode;
+    if (!srvMode) { $("qRow").hidden = true; return; }
+    $("qKind").hidden = !isAdmin();
+    if (!isAdmin() && $("qKind").value === "js") $("qKind").value = "query";
+    $("qBtn").classList.toggle("on", !!queryOn);
+    $("qBtn").textContent = queryOn ? L("Query on", "Abfrage aktiv") + " (" + (queryIds ? queryIds.size : 0) + ")" : L("Query", "Abfrage");
+    $("qClear").hidden = !queryOn;
+    $("qHelp").textContent = $("qKind").value === "js" ? JS_HELP : L(QUERY_HELP_EN, QUERY_HELP_DE);
+  }
+  async function runQuery(silent) {
+    const kind = $("qKind").value === "js" ? "js" : "query", text = $("qText").value.trim();
+    $("qErr").hidden = true;
+    if (!text) { clearQuery(); return; }
+    try {
+      const r = await api("POST", "/api/query", { kind, filter: text });
+      queryOn = { kind, text }; queryIds = new Set(r.ids);
+      renderQueryBar(); renderItems();
+    } catch (e) {
+      if (silent) return;
+      $("qErr").textContent = apiMsg(e); $("qErr").hidden = false;
+    }
+  }
+  function clearQuery() {
+    queryOn = null; queryIds = null; $("qErr").hidden = true;
+    renderQueryBar(); renderItems();
+  }
+
+  // ----- jobs -----
+  const DOW_SHORT = () => (lang === "de" ? ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"] : ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]);
+  function schedKind(s) {
+    if (!s) return { kind: "day", days: [1], d: 1, t: "06:00" };
+    if (s.f === "week") {
+      const days = s.days || [];
+      return { kind: days.join() === "1,2,3,4,5" ? "workdays" : "week", days, d: 1, t: s.t };
+    }
+    if (s.f === "month") return { kind: "month", days: [1], d: s.d || 1, t: s.t };
+    return { kind: "day", days: [1], d: 1, t: s.t };
+  }
+  function schedText(s) {
+    const k = schedKind(s), at = " " + L("at", "um") + " " + (s && s.t);
+    if (k.kind === "workdays") return L("Mon–Fri", "Mo–Fr") + at;
+    if (k.kind === "week") return k.days.map((d) => DOW_SHORT()[d]).join(", ") + at;
+    if (k.kind === "month") return (k.d === -1 ? L("Last day of each month", "Letzter Tag im Monat") : L("Monthly on day ", "Monatlich am ") + k.d + (lang === "de" ? "." : "")) + at;
+    return L("Daily", "Täglich") + at;
+  }
+  const STATUS_TXT = { ok: ["sent", "gesendet", "ok"], empty: ["nothing to send", "nichts zu senden", "idle"], error: ["failed", "Fehler", "attn"], missed: ["missed", "verpasst", "attn"], running: ["running", "läuft", "idle"] };
+  const runChip = (st) => { const x = STATUS_TXT[st]; return x ? el("span", "chip " + x[2], L(x[0], x[1])) : el("span", "hint", "–"); };
+
+  async function loadJobs() {
+    if (!srvMode) return;
+    try { jobsData = await api("GET", "/api/jobs"); } catch (e) { jobsData = { jobs: [], error: apiMsg(e) }; }
+    if (isAdmin()) { try { mailData = await api("GET", "/api/mail"); } catch (_) { mailData = null; } }
+    renderJobs(); renderMail();
+  }
+  const mayEditJob = (j) => canWrite && (isAdmin() || j.owner === me);
+
+  function renderJobs() {
+    if (!srvMode || !jobsData) return;
+    const box = $("jobList");
+    $("jobHint").textContent = !jobsData.mailReady
+      ? L("No mail server is set up yet: an Admin enters it in the Mail tab. Jobs can be prepared already.", "Es ist noch kein Mailserver eingerichtet: ein Admin trägt ihn im Reiter Mail ein. Jobs können Sie schon vorbereiten.")
+      : L("Jobs run on the server at the set time and mail the items their filter selects as an Excel file. Members manage their own jobs, Admins all of them.", "Jobs laufen zur eingestellten Zeit auf dem Server und mailen die Einträge, die ihr Filter auswählt, als Excel-Datei. Mitglieder verwalten ihre eigenen Jobs, Admins alle.");
+    $("jobNew").hidden = !canWrite || !!jobEdit;
+    if (jobsData.error) { box.replaceChildren(el("li", "hint", jobsData.error)); return; }
+    if (!jobsData.jobs.length && !jobEdit) { box.replaceChildren(el("li", "hint", L("No jobs yet.", "Noch keine Jobs."))); }
+    else box.replaceChildren(...jobsData.jobs.map(jobRow));
+    $("jobForm").hidden = !jobEdit;
+  }
+  function jobRow(j) {
+    const li = el("li", "card-row job-row");
+    const top = el("div", "card-row-top");
+    const name = el("strong", "", j.name);
+    if (!j.enabled) name.append(el("span", "chip idle", L("paused", "pausiert")));
+    const acts = el("div", "job-acts");
+    const b = (txt, fn, cls) => { const x = el("button", "btn btn-sm" + (cls ? " " + cls : ""), txt); x.type = "button"; x.addEventListener("click", fn); return x; };
+    if (mayEditJob(j)) {
+      acts.append(b(L("Run now", "Jetzt ausführen"), (e) => runJobNow(j, e.currentTarget)), b(L("Edit", "Bearbeiten"), () => editJob(j)));
+      const del = b(jobArmed === j.id ? L("Delete for good", "Endgültig löschen") : L("Delete", "Löschen"), () => deleteJob(j), "btn-danger" + (jobArmed === j.id ? " armed" : ""));
+      acts.append(del);
+    }
+    acts.append(b(jobRunsOpen === j.id ? L("Hide runs", "Läufe ausblenden") : L("Runs", "Läufe"), () => toggleRuns(j)));
+    top.append(name, acts);
+    const meta = el("div", "job-meta");
+    meta.append(
+      el("span", "", schedText(j.schedule)),
+      el("span", "", L("Next: ", "Nächster Lauf: ") + (j.enabled ? fmtWhen(j.nextRunAt) : "–")),
+      (() => { const s = el("span", "", L("Last: ", "Letzter Lauf: ") + fmtWhen(j.lastRunAt) + " "); s.append(runChip(j.lastStatus)); return s; })(),
+      el("span", "", "→ " + j.recipients.join(", ")),
+      el("span", "", (j.filterKind === "js" ? "JavaScript" : L("Filter: ", "Filter: ") + (j.filter || L("all items", "alle Einträge")))),
+      el("span", "", L("By ", "Von ") + (names[j.owner] || j.owner || "–")),
+    );
+    li.append(top, meta);
+    if (j.lastStatus === "error" && j.lastMessage) li.append(el("p", "err", j.lastMessage));
+    if (jobRunsOpen === j.id) { const r = el("ol", "job-runs"); r.id = "jobRuns"; r.append(el("li", "hint", L("Loading…", "Lädt…"))); li.append(r); loadRuns(j.id); }
+    return li;
+  }
+  async function loadRuns(id) {
+    let runs = [];
+    try { runs = (await api("GET", "/api/jobs/" + encodeURIComponent(id) + "/runs")).runs; } catch (_) {}
+    const box = $("jobRuns");
+    if (!box) return;
+    if (!runs.length) { box.replaceChildren(el("li", "hint", L("No runs yet.", "Noch keine Läufe."))); return; }
+    box.replaceChildren(...runs.map((r) => {
+      const li = el("li");
+      li.append(el("span", "mono", fmtWhen(r.startedAt)), runChip(r.status),
+        el("span", "hint", (r.trigger === "manual" ? L("manual", "manuell") : L("scheduled", "geplant")) + (r.items != null ? " · " + nItems(r.items) : "")),
+        el("span", "hint", r.message));
+      return li;
+    }));
+  }
+  function toggleRuns(j) { jobRunsOpen = jobRunsOpen === j.id ? null : j.id; renderJobs(); }
+  async function runJobNow(j, btn) {
+    btn.disabled = true; btn.textContent = L("Running…", "Läuft…");
+    try {
+      const r = (await api("POST", "/api/jobs/" + encodeURIComponent(j.id) + "/run")).run;
+      toast(r.status === "ok" ? L("Sent: ", "Gesendet: ") + nItems(r.items) : r.status === "empty" ? L("No items, nothing sent", "Keine Einträge, nichts gesendet") : L("Failed: ", "Fehler: ") + r.message);
+    } catch (e) { toast(apiMsg(e)); }
+    jobRunsOpen = j.id; await loadJobs();
+  }
+  async function deleteJob(j) {
+    if (jobArmed !== j.id) { jobArmed = j.id; renderJobs(); return; }
+    jobArmed = null;
+    try { await api("DELETE", "/api/jobs/" + encodeURIComponent(j.id)); toast(L("Job deleted", "Job gelöscht")); } catch (e) { toast(apiMsg(e)); }
+    await loadJobs();
+  }
+
+  function fillJobDays(days) {
+    const box = $("jDays"), order = [1, 2, 3, 4, 5, 6, 0];
+    box.replaceChildren(...order.map((d) => {
+      const x = el("button", "", DOW_SHORT()[d]); x.type = "button"; x.dataset.dow = d;
+      x.setAttribute("aria-pressed", String(days.includes(d)));
+      x.addEventListener("click", () => x.setAttribute("aria-pressed", String(x.getAttribute("aria-pressed") !== "true")));
+      return x;
+    }));
+  }
+  function showJobSched() {
+    const k = $("jFreq").value;
+    $("jDays").hidden = k !== "week"; $("jDomWrap").hidden = k !== "month";
+  }
+  function editJob(j) {
+    jobEdit = j ? j.id : "job-" + Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+    const s = schedKind(j && j.schedule);
+    $("jName").value = j ? j.name : L("Overdue items", "Überfällige Einträge");
+    $("jEnabled").checked = j ? j.enabled : true;
+    $("jFreq").value = j ? s.kind : "workdays";
+    fillJobDays(s.days);
+    $("jDom").value = String(s.d);
+    $("jTime").value = (j && j.schedule.t) || "06:00";
+    $("jTo").value = j ? j.recipients.join(", ") : "";
+    $("jSubject").value = j ? j.subject : "";
+    $("jLang").value = j ? j.lang : lang;
+    $("jEmpty").checked = j ? j.sendEmpty : false;
+    $("jKind").value = j ? j.filterKind : "query";
+    $("jKind").querySelector('option[value="js"]').disabled = !jobsData.canJs;
+    $("jFilter").value = j ? j.filter : L("overdue", "überfällig");
+    $("jErr").hidden = true; $("jPrev").textContent = "";
+    showJobSched(); jobHelp();
+    renderJobs();
+    $("jName").focus();
+  }
+  function jobHelp() { $("jHelp").textContent = $("jKind").value === "js" ? JS_HELP : L(QUERY_HELP_EN, QUERY_HELP_DE); }
+  function jobSchedule() {
+    const k = $("jFreq").value, t = $("jTime").value;
+    if (k === "workdays") return { f: "week", i: 1, days: [1, 2, 3, 4, 5], t };
+    if (k === "week") return { f: "week", i: 1, days: [...$("jDays").querySelectorAll('[aria-pressed="true"]')].map((x) => +x.dataset.dow), t };
+    if (k === "month") return { f: "month", i: 1, by: "day", d: +$("jDom").value, t };
+    return { f: "day", i: 1, t };
+  }
+  async function saveJob() {
+    const err = (m) => { $("jErr").textContent = m; $("jErr").hidden = false; };
+    if (!$("jTime").value) return err(L("Enter the time the job runs", "Geben Sie die Uhrzeit ein"));
+    const sched = jobSchedule();
+    if (sched.f === "week" && !sched.days.length) return err(L("Pick at least one weekday", "Wählen Sie mindestens einen Wochentag"));
+    const body = {
+      name: $("jName").value, enabled: $("jEnabled").checked, schedule: sched, recipients: $("jTo").value,
+      subject: $("jSubject").value, lang: $("jLang").value, sendEmpty: $("jEmpty").checked,
+      filterKind: $("jKind").value, filter: $("jFilter").value,
+    };
+    $("jSave").disabled = true;
+    try {
+      const r = await api("PUT", "/api/jobs/" + encodeURIComponent(jobEdit), body);
+      toast(L("Job saved. Next run: ", "Job gespeichert. Nächster Lauf: ") + fmtWhen(r.nextRunAt));
+      jobEdit = null; await loadJobs();
+    } catch (e) { err(apiMsg(e)); }
+    finally { $("jSave").disabled = false; }
+  }
+  async function previewJob() {
+    $("jErr").hidden = true; $("jPrev").textContent = L("Checking…", "Prüfe…");
+    try {
+      const r = await api("POST", "/api/query", { kind: $("jKind").value, filter: $("jFilter").value });
+      const shown = r.items.slice(0, 8).map((i) => i.num + " · " + i.title + (i.overdue ? L(" (overdue)", " (überfällig)") : "")).join("\n");
+      $("jPrev").textContent = L("Selects ", "Wählt ") + nItems(r.count) + (shown ? ":\n" + shown + (r.count > 8 ? "\n…" : "") : "");
+    } catch (e) { $("jPrev").textContent = ""; $("jErr").textContent = apiMsg(e); $("jErr").hidden = false; }
+  }
+
+  // ----- mail server (Admins) -----
+  function renderMail() {
+    if (!srvMode || !isAdmin() || !mailData) return;
+    const m = mailData;
+    $("mailHint").textContent = m.source === "env"
+      ? L("Mail currently uses SMTP_* from the server's .env file. Save here to use these settings instead.", "Mails nutzen derzeit SMTP_* aus der .env-Datei des Servers. Speichern Sie hier, um stattdessen diese Einstellungen zu verwenden.")
+      : m.source === "none" ? L("No mail server set up: jobs and reminders can't send mail.", "Kein Mailserver eingerichtet: Jobs und Erinnerungen können keine Mails senden.")
+      : L("Jobs and reminders send mail through this server. The password is stored encrypted and never shown again.", "Jobs und Erinnerungen senden über diesen Server. Das Kennwort wird verschlüsselt gespeichert und nie wieder angezeigt.");
+    if (document.activeElement && document.activeElement.closest && document.activeElement.closest("#mailForm")) return;   // don't overwrite while typing
+    $("mHost").value = m.host || ""; $("mPort").value = m.port || 587; $("mSecure").checked = !!m.secure;
+    $("mUser").value = m.user || ""; $("mPass").value = ""; $("mFrom").value = m.from || "";
+    $("mPass").placeholder = m.hasPassword ? L("saved – leave empty to keep it", "gespeichert – leer lassen zum Behalten") : L("none", "keins");
+    $("mClearPass").closest("label").hidden = !(m.hasPassword && m.source === "settings");
+    $("mClearPass").checked = false;
+    if (!$("mTestTo").value && srvSession && srvSession.user.email) $("mTestTo").value = srvSession.user.email;
+  }
+  async function saveMailSettings() {
+    $("mErr").hidden = true;
+    try {
+      const r = await api("PUT", "/api/mail", { host: $("mHost").value, port: +$("mPort").value, secure: $("mSecure").checked, user: $("mUser").value,
+        password: $("mPass").value, clearPassword: $("mClearPass").checked, from: $("mFrom").value });
+      mailData = r.mail; document.activeElement.blur(); renderMail(); toast(L("Mail settings saved", "Mail-Einstellungen gespeichert"));
+    } catch (e) { $("mErr").textContent = apiMsg(e); $("mErr").hidden = false; }
+  }
+  async function testMail(btn) {
+    $("mErr").hidden = true; btn.disabled = true;
+    try { const r = await api("POST", "/api/mail/test", { to: $("mTestTo").value }); toast(L("Test mail sent to ", "Testmail gesendet an ") + r.to); }
+    catch (e) { $("mErr").textContent = apiMsg(e); $("mErr").hidden = false; }
+    finally { btn.disabled = false; }
+  }
+
+  $("qBtn").addEventListener("click", () => { $("qRow").hidden = !$("qRow").hidden; renderQueryBar(); if (!$("qRow").hidden) $("qText").focus(); });
+  $("qRun").addEventListener("click", () => runQuery(false));
+  $("qClear").addEventListener("click", clearQuery);
+  $("qKind").addEventListener("input", renderQueryBar);
+  $("qText").addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey || $("qKind").value !== "js")) { e.preventDefault(); runQuery(false); } });
+  $("jobNew").addEventListener("click", () => editJob(null));
+  $("jCancel").addEventListener("click", () => { jobEdit = null; renderJobs(); });
+  $("jSave").addEventListener("click", saveJob);
+  $("jPreview").addEventListener("click", previewJob);
+  $("jFreq").addEventListener("input", showJobSched);
+  $("jKind").addEventListener("input", () => { if ($("jKind").value === "js" && !$("jFilter").value.includes("return")) $("jFilter").value = "return items.filter(i => i.overdue);"; jobHelp(); });
+  $("mSave").addEventListener("click", saveMailSettings);
+  $("mTest").addEventListener("click", (e) => testMail(e.currentTarget));
+  (() => { const s = $("jDom"); for (let d = 1; d <= 31; d++) s.append(new Option(d + (lang === "de" ? "." : ""), String(d))); s.append(new Option("last / letzter", "-1")); })();
 
   async function init() {
     if (document.querySelector('meta[name="trackerapp-server"]')) { await useServer(); return; }

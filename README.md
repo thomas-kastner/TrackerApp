@@ -10,6 +10,7 @@ A task and follow-up tracker in the smarterSec platform style, built as a single
 - **Statuses** set up by Admins: names (English/German), order, colour, closed (like Done) and the overview card row they count in. Removing a status moves its items to another one.
 - **Due**: open end, one date (optional time) or a repeat rule (every N days / weeks on chosen weekdays / months / years, on a day or the nth weekday, with time, start and end).
 - **Notes** with formatting, lists, screenshots and attachments.
+- **Jobs** (own server): scheduled mails, e.g. every weekday at 6:00 the overdue items to any addresses, with an Excel file attached. Items are selected with a small filter language (English or German, e.g. `overdue and prio >= high`) or, for Admins, a sandboxed JavaScript snippet. The same filter works in the **Query** bar above the item list. The mail server is set in Settings → Mail (password stored encrypted).
 - **Change log** of every create, edit, status change and delete, with a date-range delete for Admins.
 - **Users** with the roles Admin, Member and Read-only. English and German.
 

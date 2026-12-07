@@ -40,6 +40,7 @@ services:
       MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-20}
       LOG_RETENTION_DAYS: ${LOG_RETENTION_DAYS:-0}
       CLAMAV_HOST: ${CLAMAV_HOST:-}
+      APP_SECRET: ${APP_SECRET:-}
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-587}
       SMTP_SECURE: ${SMTP_SECURE:-false}
@@ -131,6 +132,16 @@ services:
     image: clamav/clamav:1.4
     restart: unless-stopped
     profiles: ["clamav"]
+
+  # Optional test mailbox for trying jobs and reminders without a real mail server:
+  #   docker compose --profile mailtest up -d   then Settings → Mail: server "mailpit", port 1025, no SSL, no user
+  #   Mails show at http://127.0.0.1:8025
+  mailpit:
+    image: axllent/mailpit:latest
+    restart: unless-stopped
+    profiles: ["mailtest"]
+    ports:
+      - "127.0.0.1:8025:8025"
 
   # Optional uptime monitor, reachable only from the server itself (SSH tunnel to port 3001)
   uptime-kuma:

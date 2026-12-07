@@ -1,0 +1,77 @@
+// Running scheduled jobs: every minute, each job that is due selects its items and mails them as an Excel file
+import { config } from "./config.js";
+import { q, notify } from "./db.js";
+import { cleanRep, nextDue, ymd } from "./schedule.js";
+import { selectItems } from "./query.js";
+import { itemsWorkbook } from "./report.js";
+import { transport } from "./mail.js";
+
+// Next run after `from` (default: a minute from now, so a run never repeats itself)
+export function nextRun(schedule, from) {
+  const rep = cleanRep(schedule);
+  if (!rep || !rep.t) return null;
+  return nextDue({ rep }, from || new Date(Date.now() + 60e3));
+}
+
+const fill = (tpl, vars) => String(tpl).replace(/\{(\w+)\}/g, (m, k) => (k in vars ? String(vars[k]) : m));
+const fileName = (name, day) => (String(name).replace(/[^\wÄÖÜäöüß -]+/g, "").trim().replace(/\s+/g, "-").slice(0, 60) || "trackerapp") + "-" + day + ".xlsx";
+
+async function sendReport(job, items) {
+  const mail = await transport();
+  if (!mail) throw new Error(job.lang === "en" ? "No mail server is set up (Settings → Mail)" : "Kein Mailserver eingerichtet (Einstellungen → Mail)");
+  const de = job.lang !== "en", day = ymd(new Date()), late = items.filter((i) => i.overdue).length;
+  const vars = { name: job.name, count: items.length, overdue: late, date: day };
+  const subject = fill(job.subject || (de ? "{name}: {count} Einträge" : "{name}: {count} items"), vars).slice(0, 200);
+  const lines = items.slice(0, 20).map((i) => `${i.num} · ${i.title}${i.due ? (de ? " (fällig " : " (due ") + i.due + ")" : ""}${i.overdue ? (de ? " – überfällig" : " – overdue") : ""}`);
+  const more = items.length > 20 ? [de ? `… und ${items.length - 20} weitere` : `… and ${items.length - 20} more`] : [];
+  const text = (de
+    ? [`Job „${job.name}“ vom ${day}: ${items.length} Einträge${late ? `, davon ${late} überfällig` : ""}.`, "", ...lines, ...more, "", items.length ? "Die vollständige Liste liegt als Excel-Datei bei." : "", `TrackerApp öffnen: ${config.publicUrl}/trackerapp`]
+    : [`Job "${job.name}" on ${day}: ${items.length} items${late ? `, ${late} overdue` : ""}.`, "", ...lines, ...more, "", items.length ? "The full list is attached as an Excel file." : "", `Open TrackerApp: ${config.publicUrl}/trackerapp`]
+  ).join("\n");
+  const attachments = items.length ? [{ filename: fileName(job.name, day), content: await itemsWorkbook(items, job.lang, job.name),
+    contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }] : [];
+  await mail.send({ to: job.recipients.join(", "), subject, text, attachments });
+}
+
+// Run one job now; records the run and the job's last result. Returns the run record.
+export async function runJob(job, trigger, log) {
+  const run = (await q("insert into job_runs (job_id, trigger, recipients) values ($1, $2, $3) returning id", [job.id, trigger, job.recipients])).rows[0];
+  let status = "ok", message = "", count = null;
+  try {
+    const items = await selectItems(job.filter_kind, job.filter);
+    count = items.length;
+    if (!items.length && !job.send_empty) { status = "empty"; message = job.lang === "en" ? "No items, no mail sent" : "Keine Einträge, keine Mail gesendet"; }
+    else {
+      await sendReport(job, items);
+      message = (job.lang === "en" ? "Sent to " : "Gesendet an ") + job.recipients.join(", ");
+    }
+  } catch (e) {
+    status = "error"; message = String(e.message || e).slice(0, 500);
+    if (log) log.warn({ job: job.id, err: message }, "job failed");
+  }
+  await q("update job_runs set finished_at = now(), status = $2, items = $3, message = $4 where id = $1", [run.id, status, count, message]);
+  await q("update jobs set last_run_at = now(), last_status = $2, last_message = $3 where id = $1", [job.id, status, message]);
+  if (log && status === "ok") log.info({ job: job.id, items: count }, "job sent");
+  notify("jobs");
+  return { id: String(run.id), status, items: count, message };
+}
+
+// Called every minute: claim each due job (so two app containers never both run it), then run it
+export async function tickJobs(log) {
+  // next_run_at also as text: a JS Date keeps only milliseconds, so the claim compares the exact database value
+  const due = (await q("select *, next_run_at::text as next_exact from jobs where enabled and next_run_at is not null and next_run_at <= now() order by next_run_at limit 20")).rows;
+  for (const j of due) {
+    const next = nextRun(j.schedule);
+    const claim = await q("update jobs set next_run_at = $2 where id = $1 and next_run_at = $3::timestamptz returning id", [j.id, next, j.next_exact]);
+    if (!claim.rowCount) continue;
+    // more than 6 hours late (server was off): skip instead of sending yesterday's morning list at night
+    if (Date.now() - new Date(j.next_run_at).getTime() > 6 * 3600e3) {
+      const msg = "Verpasst (Server war nicht erreichbar) / missed while the server was down";
+      await q("insert into job_runs (job_id, trigger, finished_at, status, recipients, message) values ($1, 'schedule', now(), 'missed', $2, $3)", [j.id, j.recipients, msg]);
+      await q("update jobs set last_status = 'missed', last_message = $2 where id = $1", [j.id, msg]);
+      notify("jobs");
+      continue;
+    }
+    await runJob(j, "schedule", log);
+  }
+}
