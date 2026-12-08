@@ -2220,7 +2220,9 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
   const HILITE = ["#fff3a3", "#ffe0b8", "#fbd3e0", "#c9f0d6", "#ccefe8", "#d3e4fb", "#e3e8ec"];
   const UPLOAD_TYPES = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", svg: "image/svg+xml",
     pdf: "application/pdf", mp4: "video/mp4", webm: "video/webm", csv: "text/csv", md: "text/markdown", json: "application/json",
-    txt: "text/plain", log: "text/plain", ps1: "text/plain", psm1: "text/plain", xml: "text/plain", ini: "text/plain" };
+    txt: "text/plain", log: "text/plain", ps1: "text/plain", psm1: "text/plain", xml: "text/plain", ini: "text/plain",
+    xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation", msg: "application/vnd.ms-outlook", eml: "message/rfc822", };
   let editAtts = [], pendingUploads = 0, lastRange = null, assetsP = null, assetsApi = null;
   const getAssets = () => (assetsP = assetsP || (dbMode && window.claude ? window.claude.use("assets").then((a) => (assetsApi = a)).catch(() => null) : Promise.resolve(null)));
   const canUpload = () => !dbMode || !!assetsApi;
@@ -2253,7 +2255,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
   }
   function uploadError(err, name) {
     const c = err && err.code;
-    if (c === "unsupported_type") return name + L(": this file type can't be stored. Allowed: images, PDF, video (MP4, WebM) and text files (TXT, CSV, JSON, Markdown, PS1, LOG).", ": Dieser Dateityp kann nicht gespeichert werden. Erlaubt: Bilder, PDF, Video (MP4, WebM) und Textdateien (TXT, CSV, JSON, Markdown, PS1, LOG).");
+    if (c === "unsupported_type") return name + L(": this file type can't be stored. Allowed: images, PDF, video (MP4, WebM), Office files (Excel, Word, PowerPoint), Outlook mails (MSG, EML) and text files (TXT, CSV, JSON, Markdown, PS1, LOG).", ": Dieser Dateityp kann nicht gespeichert werden. Erlaubt: Bilder, PDF, Video (MP4, WebM), Office-Dateien (Excel, Word, PowerPoint), Outlook-Mails (MSG, EML) und Textdateien (TXT, CSV, JSON, Markdown, PS1, LOG).");
     if (c === "too_large") return name + L(" is larger than 20 MB.", " ist größer als 20 MB.");
     if (c === "too_large_local") return name + L(" is larger than 2 MB, the limit for the local test copy.", " ist größer als 2 MB, die Grenze der lokalen Testkopie.");
     if (c === "infected") return name + L(" was rejected by the virus scanner.", " wurde vom Virenscanner abgelehnt.");

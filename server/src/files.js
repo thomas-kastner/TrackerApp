@@ -11,6 +11,9 @@ export const TYPES = {
   png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", svg: "image/svg+xml",
   pdf: "application/pdf", mp4: "video/mp4", webm: "video/webm", csv: "text/csv", md: "text/markdown", json: "application/json",
   txt: "text/plain", log: "text/plain", ps1: "text/plain", psm1: "text/plain", xml: "text/plain", ini: "text/plain",
+  // Office files without macros (the macro formats .xlsm/.docm/.pptm stay out) and Outlook mails
+  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation", msg: "application/vnd.ms-outlook", eml: "message/rfc822",
 };
 // first bytes each type must start with
 const MAGIC = {
@@ -20,6 +23,11 @@ const MAGIC = {
   "image/webp": [[0x52, 0x49, 0x46, 0x46]],
   "application/pdf": [[0x25, 0x50, 0x44, 0x46]],
   "video/webm": [[0x1a, 0x45, 0xdf, 0xa3]],
+  // Office Open XML files are zip archives; Outlook .msg is an OLE compound file
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": [[0x50, 0x4b, 0x03, 0x04]],
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document": [[0x50, 0x4b, 0x03, 0x04]],
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation": [[0x50, 0x4b, 0x03, 0x04]],
+  "application/vnd.ms-outlook": [[0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]],
 };
 const startsWith = (buf, sig) => sig.every((b, i) => buf[i] === b);
 const err = (statusCode, code, message) => Object.assign(new Error(message || code), { statusCode, code });
