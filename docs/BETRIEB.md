@@ -153,6 +153,7 @@ Mit GitHub Actions baut jeder Push auf `main` und jedes Tag `v*` ein Image `ghcr
 - Änderungen nur mit Kopfzeile `X-TrackerApp` und passender Herkunft (Schutz gegen CSRF); Rate Limits auf API und Anmeldung.
 - Notizen werden auf dem Server bereinigt (nur Formatierung, eigene Bilder, https-Links). Content-Security-Policy ohne fremde Skripte; Schriften kommen vom eigenen Server (keine Anfragen an Google).
 - Uploads: nur erlaubte Typen, Prüfung der Dateisignatur, Größenlimit, optional Virenscan; Auslieferung nur an angemeldete Personen, ohne Skriptausführung.
+- Erlaubte Dateitypen legen Admins unter Einstellungen → **Dateitypen** fest (Bilder, PDF, Video, Text, Office, Office alt/mit Makros, Outlook, Archive; Standard ohne alte Office-Formate, Makros und Archive). Eigene Endungen sind möglich: ohne Inhaltsprüfung, immer als Download; Programme, Skripte und Webseiten (exe, bat, js, html …) sind gesperrt. Gespeichert in `settings` unter `fileTypes`; ohne Eintrag gelten die Standards.
 - Das Änderungsprotokoll schreibt der Server selbst (wer, wann, was).
 - Das SMTP-Kennwort wird verschlüsselt gespeichert und nie an die Seite zurückgegeben. JavaScript-Filter dürfen nur Admins anlegen; sie laufen abgeschottet (QuickJS) mit Zeit- und Speichergrenze.
 

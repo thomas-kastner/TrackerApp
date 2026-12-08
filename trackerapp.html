@@ -338,6 +338,12 @@ dialog.wide { width: min(640px, calc(100vw - 32px)); }
 .cfg-list input { flex: 1 1 auto; min-width: 0; border: 1px solid var(--line); background: var(--card); border-radius: var(--radius); padding: 0.3rem 0.6rem; color: var(--body); }
 .cfg-list .n { font-size: 0.75rem; color: var(--muted); min-width: 4.5em; text-align: right; }
 .cfg-add { display: flex; gap: 6px; flex-wrap: wrap; }
+.ft-groups { display: grid; gap: 10px; margin: 10px 0; }
+.ft-group { border: 1px solid var(--line); border-radius: var(--radius); padding: 6px 10px 8px; margin: 0; }
+.ft-group legend { padding: 0 4px; font-weight: 600; color: var(--heading); }
+.ft-group .ft-note { display: block; margin: 0 0 4px; }
+.ft-list { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.ft-list .check { font-family: ui-monospace, Consolas, monospace; font-size: 0.9em; }
 .cfg-add input { flex: 1 1 200px; border: 1px solid var(--line); background: var(--card); border-radius: var(--radius); padding: 0.3rem 0.6rem; color: var(--body); }
 .btn-icon { width: 30px; height: 30px; display: inline-flex; align-items: center; justify-content: center; padding: 0; background: none; border: 1px solid var(--line); border-radius: var(--radius); color: var(--heading); cursor: pointer; }
 .btn-icon:hover { background: var(--tert); }
@@ -690,6 +696,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
       <button class="tab" type="button" role="tab" data-tab="statuses" aria-selected="false" data-de="Status">Statuses</button>
       <button class="tab" type="button" role="tab" data-tab="jobs" aria-selected="false" hidden>Jobs</button>
       <button class="tab" type="button" role="tab" data-tab="mail" aria-selected="false" hidden>Mail</button>
+      <button class="tab" type="button" role="tab" data-tab="filetypes" aria-selected="false" hidden data-de="Dateitypen">File types</button>
       <button class="tab" type="button" role="tab" data-tab="export" aria-selected="false">Export</button>
     </div>
 
@@ -836,6 +843,19 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
         <button class="btn btn-primary btn-sm" id="mSave" type="button" data-de="Speichern">Save</button>
         <input id="mTestTo" maxlength="200" autocomplete="off" placeholder="Test mail to" data-de-ph="Testmail an" aria-label="Test mail to" data-de-aria="Testmail an">
         <button class="btn btn-sm" id="mTest" type="button" data-de="Testmail senden">Send test mail</button>
+      </div>
+    </div>
+
+    <div class="tabpanel" data-panel="filetypes" role="tabpanel" hidden>
+      <p class="hint" data-de="Welche Dateien an Einträge angehängt werden dürfen. Der Server prüft bei bekannten Typen auch den Inhalt, nicht nur die Endung. Bereits angehängte Dateien bleiben erhalten, wenn Sie einen Typ abwählen.">Which files may be attached to items. For known types the server also checks the content, not just the extension. Files already attached stay when you untick a type.</p>
+      <div id="ftGroups" class="ft-groups"></div>
+      <div class="field"><label for="ftCustom" data-de="Eigene Endungen (durch Komma getrennt)">Own extensions (separated by commas)</label>
+        <input id="ftCustom" maxlength="600" autocomplete="off" spellcheck="false" placeholder="dwg, vsd, xmind"></div>
+      <p class="hint" data-de="Eigene Endungen werden ohne Inhaltsprüfung gespeichert und immer heruntergeladen, nie im Browser geöffnet. Programme, Skripte und Webseiten (exe, bat, js, html …) lassen sich nicht erlauben.">Own extensions are stored without a content check and are always downloaded, never opened in the browser. Programs, scripts and web pages (exe, bat, js, html …) can't be allowed.</p>
+      <p class="err" id="ftErr" hidden></p>
+      <div class="cfg-add">
+        <button class="btn btn-primary btn-sm" id="ftSave" type="button" data-de="Speichern">Save</button>
+        <button class="btn btn-sm" id="ftDefaults" type="button" data-de="Standard wiederherstellen">Restore defaults</button>
       </div>
     </div>
 
@@ -1729,7 +1749,8 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
   function renderSettings() {
     document.querySelector('#setDlg .tab[data-tab="jobs"]').hidden = !srvMode;
     document.querySelector('#setDlg .tab[data-tab="mail"]').hidden = !(srvMode && isAdmin());
-    if ((setTab === "jobs" && !srvMode) || (setTab === "mail" && !(srvMode && isAdmin()))) setTab = "display";
+    document.querySelector('#setDlg .tab[data-tab="filetypes"]').hidden = !(srvMode && isAdmin());
+    if ((setTab === "jobs" && !srvMode) || ((setTab === "mail" || setTab === "filetypes") && !(srvMode && isAdmin()))) setTab = "display";
     document.querySelectorAll("#setDlg .tab").forEach((t) => t.setAttribute("aria-selected", String(t.dataset.tab === setTab)));
     document.querySelectorAll("#setDlg .tabpanel").forEach((p) => { p.hidden = p.dataset.panel !== setTab; });
     const d = prefs.display || {};
@@ -2218,7 +2239,8 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
   // ---------- notes editor: formatting, screenshots, attachments ----------
   const FORE = ["#0b2038", "#c0392b", "#c76a00", "#1f8a4c", "#0b7a74", "#2463c4", "#7b3fb5", "#5e7a92"];
   const HILITE = ["#fff3a3", "#ffe0b8", "#fbd3e0", "#c9f0d6", "#ccefe8", "#d3e4fb", "#e3e8ec"];
-  const UPLOAD_TYPES = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", svg: "image/svg+xml",
+  // the server sends the types its Admins allow (Settings → File types); these are the defaults elsewhere
+  let UPLOAD_TYPES = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", svg: "image/svg+xml",
     pdf: "application/pdf", mp4: "video/mp4", webm: "video/webm", csv: "text/csv", md: "text/markdown", json: "application/json",
     txt: "text/plain", log: "text/plain", ps1: "text/plain", psm1: "text/plain", xml: "text/plain", ini: "text/plain",
     xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -2237,9 +2259,14 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
   }
   function typeFor(file) {
     const ext = (file.name.split(".").pop() || "").toLowerCase();
-    if (Object.values(UPLOAD_TYPES).includes(file.type)) return file.type;
-    return UPLOAD_TYPES[ext] || "";
+    if (UPLOAD_TYPES[ext]) return UPLOAD_TYPES[ext];
+    return file.type && file.type !== "application/octet-stream" && Object.values(UPLOAD_TYPES).includes(file.type) ? file.type : "";
   }
+  function setUploadTypes(map) {
+    if (map && typeof map === "object" && !Array.isArray(map)) UPLOAD_TYPES = map;
+    $("attFile").accept = Object.keys(UPLOAD_TYPES).map((x) => "." + x).join(",");
+  }
+  setUploadTypes();
   async function uploadFile(file) {
     const type = typeFor(file);
     if (!type) throw { code: "unsupported_type" };
@@ -2255,7 +2282,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
   }
   function uploadError(err, name) {
     const c = err && err.code;
-    if (c === "unsupported_type") return name + L(": this file type can't be stored. Allowed: images, PDF, video (MP4, WebM), Office files (Excel, Word, PowerPoint), Outlook mails (MSG, EML) and text files (TXT, CSV, JSON, Markdown, PS1, LOG).", ": Dieser Dateityp kann nicht gespeichert werden. Erlaubt: Bilder, PDF, Video (MP4, WebM), Office-Dateien (Excel, Word, PowerPoint), Outlook-Mails (MSG, EML) und Textdateien (TXT, CSV, JSON, Markdown, PS1, LOG).");
+    if (c === "unsupported_type") return name + L(": this file type can't be stored. Allowed: ", ": Dieser Dateityp kann nicht gespeichert werden. Erlaubt: ") + Object.keys(UPLOAD_TYPES).join(", ") + ".";
     if (c === "too_large") return name + L(" is larger than 20 MB.", " ist größer als 20 MB.");
     if (c === "too_large_local") return name + L(" is larger than 2 MB, the limit for the local test copy.", " ist größer als 2 MB, die Grenze der lokalen Testkopie.");
     if (c === "infected") return name + L(" was rejected by the virus scanner.", " wurde vom Virenscanner abgelehnt.");
@@ -2879,6 +2906,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
       if ("companies" in st) setCompanies(st.companies);
       if ("cards" in st) setCards(st.cards);
       if ("statuses" in st) setStatusDefs(st.statuses, st.statusRetired);
+      if (st.fileTypes) setUploadTypes(st.fileTypes);
       if (first && st.prefs && !prefsTouched) loadPrefs(st.prefs);
       first = false;
       render(); renderSettings();
@@ -2922,7 +2950,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
 
   // ---------- query bar, Settings → Jobs and → Mail (server mode only) ----------
   // The query bar filters the list with the filter language (or JavaScript for Admins); the server evaluates it.
-  let queryIds = null, queryOn = null, jobsData = null, jobEdit = null, jobRunsOpen = null, jobArmed = null, mailData = null, mailDirty = false;
+  let queryIds = null, queryOn = null, jobsData = null, jobEdit = null, jobRunsOpen = null, jobArmed = null, mailData = null, mailDirty = false, ftData = null;
   const fmtWhen = (t) => (t ? new Date(t).toLocaleString(lang === "de" ? "de-DE" : "en-GB", { weekday: "short", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "–");
   const apiMsg = (e) => (e && e.message) || (e && e.code) || L("Something went wrong", "Etwas ist schiefgegangen");
   const QUERY_HELP_EN = `Conditions, combined with and / or / not and brackets:
@@ -3005,8 +3033,11 @@ return items.filter(i => i.overdue && i.prioRank <= 2)
   async function loadJobs() {
     if (!srvMode) return;
     try { jobsData = await api("GET", "/api/jobs"); } catch (e) { jobsData = { jobs: [], error: apiMsg(e) }; }
-    if (isAdmin()) { try { mailData = await api("GET", "/api/mail"); } catch (_) { mailData = null; } }
-    renderJobs(); renderMail();
+    if (isAdmin()) {
+      try { mailData = await api("GET", "/api/mail"); } catch (_) { mailData = null; }
+      try { ftData = await api("GET", "/api/settings/filetypes"); } catch (_) { ftData = null; }
+    }
+    renderJobs(); renderMail(); renderFileTypes();
   }
   const mayEditJob = (j) => canWrite && (isAdmin() || j.owner === me);
 
@@ -3273,6 +3304,51 @@ return items.filter(i => i.overdue && i.prioRank <= 2)
   $("qText").addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey || $("qKind").value !== "js")) { e.preventDefault(); runQuery(false); } });
   $("jobNew").addEventListener("click", () => editJob(null));
   $("jCancel").addEventListener("click", () => { jobEdit = null; renderJobs(); });
+  // ----- file types (Admins) -----
+  const FT_GROUPS = {
+    image: ["Images", "Bilder"], pdf: ["PDF", "PDF"], video: ["Video", "Video"], text: ["Text files", "Textdateien"],
+    office: ["Office files", "Office-Dateien"], officeOld: ["Office files, old format (97–2003)", "Office-Dateien, altes Format (97–2003)"],
+    macro: ["Office files with macros", "Office-Dateien mit Makros"], mail: ["Mails and appointments", "Mails und Termine"], archive: ["Archives", "Archive"],
+  };
+  const FT_NOTES = {
+    macro: ["Macros can run code when the file is opened – only allow these if your team needs them.", "Makros können beim Öffnen Code ausführen – nur erlauben, wenn Ihr Team sie braucht."],
+    archive: ["The virus scanner checks archives, but files inside are not checked for their type.", "Der Virenscanner prüft Archive, der Typ der enthaltenen Dateien wird aber nicht geprüft."],
+  };
+  function renderFileTypes(on, custom) {
+    if (!srvMode || !isAdmin() || !ftData) return;
+    const sel = new Set(on || ftData.on);
+    const groups = {};
+    ftData.catalog.forEach((t) => (groups[t.group] = groups[t.group] || []).push(t));
+    $("ftGroups").replaceChildren(...Object.entries(groups).map(([g, list]) => {
+      const fs = el("fieldset", "ft-group"), lg = el("legend", "", L(...(FT_GROUPS[g] || [g, g])));
+      const box = el("div", "ft-list");
+      list.forEach((t) => {
+        const lab = el("label", "check"), cb = el("input");
+        cb.type = "checkbox"; cb.value = t.ext; cb.checked = sel.has(t.ext); cb.title = t.mime;
+        lab.append(cb, el("span", "", "." + t.ext)); box.append(lab);
+      });
+      fs.append(lg);
+      if (FT_NOTES[g]) fs.append(el("span", "hint ft-note", L(...FT_NOTES[g])));
+      fs.append(box);
+      return fs;
+    }));
+    $("ftCustom").value = (custom || ftData.custom).join(", ");
+  }
+  async function saveFileTypes() {
+    $("ftErr").hidden = true;
+    const on = [...document.querySelectorAll("#ftGroups input:checked")].map((x) => x.value);
+    try {
+      const r = await api("PUT", "/api/settings/filetypes", { on, custom: $("ftCustom").value });
+      ftData = { ...ftData, on: r.on, custom: r.custom }; renderFileTypes();
+      toast(L("File types saved", "Dateitypen gespeichert"));
+    } catch (e) {
+      $("ftErr").textContent = e && e.code === "blocked_ext" ? L("Not allowed: ", "Nicht erlaubt: ") + String(e.message || "").replace(/^.*: /, "") + L(" (programs, scripts or web pages, or not a plain extension).", " (Programme, Skripte oder Webseiten, oder keine einfache Endung).") : apiMsg(e);
+      $("ftErr").hidden = false;
+    }
+  }
+  $("ftSave").addEventListener("click", saveFileTypes);
+  $("ftDefaults").addEventListener("click", () => { if (ftData) renderFileTypes(ftData.catalog.filter((t) => t.default).map((t) => t.ext), []); });
+
   $("jSave").addEventListener("click", saveJob);
   $("jPreview").addEventListener("click", previewJob);
   $("jFreq").addEventListener("input", showJobSched);

@@ -5,7 +5,7 @@ import { accountUrl } from "./auth.js";
 import { cleanNotesHtml } from "./sanitize.js";
 import { cleanRep, DATE_RE, TIME_RE } from "./schedule.js";
 import { eventsRoute, closeUser } from "./events.js";
-import { filesRoutes } from "./files.js";
+import { filesRoutes, allowedTypes, forgetFileTypes } from "./files.js";
 import { jobsRoutes } from "./jobsapi.js";
 import { EMAIL_RE } from "./mail.js";
 import { cleanStatusList, loadStatuses, saveStatuses, firstOpen, STATUS_ID_RE } from "./statuses.js";
@@ -132,6 +132,8 @@ export async function apiRoutes(app) {
       out.cards = st.cards ? st.cards.list : null;
       const sts = await loadStatuses(pool);
       out.statuses = sts.list; out.statusRetired = sts.retired;
+      forgetFileTypes();   // another app instance may have changed them
+      out.fileTypes = await allowedTypes();
     }
     if (want("users")) out.users = (await q("select * from users where active order by name")).rows.map(userOut);
     if (want("prefs")) out.prefs = ((await q("select prefs from user_prefs where user_id = $1", [req.user.id])).rows[0] || {}).prefs || null;
