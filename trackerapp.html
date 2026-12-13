@@ -379,6 +379,8 @@ td.assigned span { display: block; overflow-wrap: anywhere; }
 .job-meta span { overflow-wrap: anywhere; }
 .job-runs-box { display: grid; gap: 8px; margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
 .job-runs-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.runs-range { display: inline-flex; align-items: center; gap: 4px; font-size: 0.8125rem; color: var(--muted, inherit); }
+.runs-range input { border: 1px solid var(--line); background: var(--card); color: var(--body); border-radius: var(--radius); padding: 0.15rem 0.35rem; font: inherit; }
 .job-runs-head h3 { margin: 0; font-size: 0.9375rem; color: var(--heading); overflow-wrap: anywhere; }
 .job-runs { list-style: none; margin: 4px 0 0; padding: 8px 10px; display: grid; gap: 4px; background: var(--tert); border-radius: var(--radius); font-size: 0.8125rem; }
 .job-runs li { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; }
@@ -803,7 +805,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
         <div class="cfg-add"><button class="btn btn-primary btn-sm" id="jSave" type="button" data-de="Job speichern">Save job</button><button class="btn btn-sm" id="jCancel" type="button" data-de="Abbrechen">Cancel</button></div>
       </div>
       <section class="job-runs-box" id="jobRunsBox" aria-labelledby="jobRunsTitle" hidden>
-        <div class="job-runs-head"><h3 id="jobRunsTitle"></h3><button class="btn btn-sm" id="jobRunsClose" type="button" data-de="Ausblenden">Hide</button></div>
+        <div class="job-runs-head"><h3 id="jobRunsTitle"></h3><div class="job-acts"><label class="runs-range" id="jobRunsRange" hidden><span data-de="Von">From</span> <input type="date" id="jobRunsFrom"></label><label class="runs-range" id="jobRunsRange2" hidden><span data-de="Bis">To</span> <input type="date" id="jobRunsTo"></label><button class="btn btn-sm btn-danger" id="jobRunsDelete" type="button" hidden>Delete runs</button><button class="btn btn-sm" id="jobRunsClose" type="button" data-de="Ausblenden">Hide</button></div></div>
         <ol class="job-runs" id="jobRuns"></ol>
       </section>
     </div>
@@ -2950,7 +2952,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
 
   // ---------- query bar, Settings → Jobs and → Mail (server mode only) ----------
   // The query bar filters the list with the filter language (or JavaScript for Admins); the server evaluates it.
-  let queryIds = null, queryOn = null, jobsData = null, jobEdit = null, jobRunsOpen = null, jobArmed = null, mailData = null, mailDirty = false, ftData = null;
+  let queryIds = null, queryOn = null, jobsData = null, jobEdit = null, jobRunsOpen = null, runsArmed = null, jobArmed = null, mailData = null, mailDirty = false, ftData = null;
   const fmtWhen = (t) => (t ? new Date(t).toLocaleString(lang === "de" ? "de-DE" : "en-GB", { weekday: "short", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "–");
   const apiMsg = (e) => (e && e.message) || (e && e.code) || L("Something went wrong", "Etwas ist schiefgegangen");
   const QUERY_HELP_EN = `Conditions, combined with and / or / not and brackets:
@@ -3058,6 +3060,12 @@ return items.filter(i => i.overdue && i.prioRank <= 2)
     $("jobRunsBox").hidden = !rj;
     if (rj) {
       $("jobRunsTitle").textContent = L("Runs: ", "Läufe: ") + rj.name;
+      const rd = $("jobRunsDelete"), armed = runsArmed === rj.id;
+      rd.hidden = $("jobRunsRange").hidden = $("jobRunsRange2").hidden = !mayEditJob(rj);
+      const ranged = !!($("jobRunsFrom").value || $("jobRunsTo").value);
+      rd.textContent = armed ? (ranged ? L("Delete these runs for good", "Diese Läufe endgültig löschen") : L("Delete all runs for good", "Alle Läufe endgültig löschen"))
+        : (ranged ? L("Delete runs in this period", "Läufe im Zeitraum löschen") : L("Delete runs", "Läufe löschen"));
+      rd.classList.toggle("armed", armed);
       $("jobRuns").replaceChildren(el("li", "hint", L("Loading…", "Lädt…")));
       loadRuns(rj.id);
     }
@@ -3094,7 +3102,10 @@ return items.filter(i => i.overdue && i.prioRank <= 2)
     try { runs = (await api("GET", "/api/jobs/" + encodeURIComponent(id) + "/runs")).runs; } catch (_) {}
     const box = $("jobRuns");
     if (!box) return;
-    if (!runs.length) { box.replaceChildren(el("li", "hint", L("No runs yet.", "Noch keine Läufe."))); return; }
+    const from = $("jobRunsFrom").value, to = $("jobRunsTo").value, all = runs.length;
+    const dayOf = (t) => { const d = new Date(t); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
+    runs = runs.filter((r) => (!from || dayOf(r.startedAt) >= from) && (!to || dayOf(r.startedAt) <= to));
+    if (!runs.length) { box.replaceChildren(el("li", "hint", all ? L("No runs in this period.", "Keine Läufe in diesem Zeitraum.") : L("No runs yet.", "Noch keine Läufe."))); return; }
     box.replaceChildren(...runs.map((r) => {
       const li = el("li");
       li.append(el("span", "mono", fmtWhen(r.startedAt)), runChip(r.status),
@@ -3104,10 +3115,27 @@ return items.filter(i => i.overdue && i.prioRank <= 2)
     }));
   }
   function toggleRuns(j) {
+    runsArmed = null;
     jobRunsOpen = jobRunsOpen === j.id ? null : j.id; renderJobs();
     if (jobRunsOpen) $("jobRunsBox").scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "nearest" });
   }
-  $("jobRunsClose").addEventListener("click", () => { jobRunsOpen = null; renderJobs(); });
+  $("jobRunsClose").addEventListener("click", () => { jobRunsOpen = null; runsArmed = null; renderJobs(); });
+  ["jobRunsFrom", "jobRunsTo"].forEach((x) => $(x).addEventListener("change", () => { runsArmed = null; renderJobs(); }));
+  // first click arms the button, the second deletes the job's run history (of the chosen period)
+  $("jobRunsDelete").addEventListener("click", async () => {
+    const id = jobRunsOpen;
+    if (!id) return;
+    if (runsArmed !== id) { runsArmed = id; renderJobs(); return; }
+    runsArmed = null;
+    try {
+      const qs = new URLSearchParams();
+      if ($("jobRunsFrom").value) qs.set("from", $("jobRunsFrom").value);
+      if ($("jobRunsTo").value) qs.set("to", $("jobRunsTo").value);
+      const r = await api("DELETE", "/api/jobs/" + encodeURIComponent(id) + "/runs" + (qs.toString() ? "?" + qs : ""));
+      toast(r.deleted === 1 ? L("1 run deleted", "1 Lauf gelöscht") : r.deleted + L(" runs deleted", " Läufe gelöscht"));
+    } catch (e) { toast(apiMsg(e)); }
+    renderJobs();
+  });
   async function runJobNow(j, btn) {
     btn.disabled = true; btn.textContent = L("Running…", "Läuft…");
     try {

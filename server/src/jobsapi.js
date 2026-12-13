@@ -125,6 +125,26 @@ export async function jobsRoutes(app, { requireRole }) {
     return { ok: true, run: await runJob(cur, "manual", req.log) };
   });
 
+  // Remove the run history of a job, optionally only runs started from / to a day (local time, both days included).
+  // A run still in progress stays. Owner or Admin.
+  app.delete("/jobs/:id/runs", async (req) => {
+    const day = (v, name) => {
+      const s = typeof v === "string" ? v.trim() : "";
+      if (s && !/^\d{4}-\d{2}-\d{2}$/.test(s)) throw err(400, "bad_date", "Use the date format YYYY-MM-DD for " + name);
+      return s || null;
+    };
+    const from = day(req.query.from, "from"), to = day(req.query.to, "to");
+    if (from && to && from > to) throw err(400, "bad_range", "The from date is after the to date");
+    requireRole(req, "member");
+    const cur = (await q("select * from jobs where id = $1", [String(req.params.id)])).rows[0];
+    if (!cur) throw err(404, "not_found");
+    if (!mayEdit(req, cur)) throw err(403, "forbidden", "Only the job's owner or an Admin can delete its runs");
+    const r = await q(`delete from job_runs where job_id = $1 and finished_at is not null
+                         and ($2::date is null or (started_at at time zone $4)::date >= $2::date)
+                         and ($3::date is null or (started_at at time zone $4)::date <= $3::date)`, [cur.id, from, to, process.env.TZ || "Europe/Berlin"]);
+    return { ok: true, deleted: r.rowCount };
+  });
+
   app.get("/jobs/:id/runs", async (req) => {
     const rows = (await q("select * from job_runs where job_id = $1 order by started_at desc, id desc limit 50", [String(req.params.id)])).rows;
     return { runs: rows.map(runOut) };
