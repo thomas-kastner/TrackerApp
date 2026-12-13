@@ -286,6 +286,10 @@ td.due .next { display: block; font-size: 0.75rem; color: var(--muted); }
 .rt table:has(td[style*="width"], th[style*="width"]), .note-view table:has(td[style*="width"], th[style*="width"]) { width: max-content; }
 .rt td, .rt th, .note-view td, .note-view th { border: 1px solid #9fb0bf; padding: 3px 8px; min-width: 48px; vertical-align: top; text-align: left; overflow-wrap: normal; }
 .rt th, .note-view th { background: var(--tert); font-weight: 600; color: var(--heading); }
+/* the item list's rules (no line under the last row, row hover colour) must not reach tables in the notes: they always end with a closed row */
+.rt tbody tr:last-child > *, .note-view tbody tr:last-child > * { border-bottom: 1px solid #9fb0bf; }
+.rt tbody tr:hover > td, .note-view tbody tr:hover > td { background: transparent; }
+.rt tbody tr:hover > th, .note-view tbody tr:hover > th { background: var(--tert); }
 .rt td[style*="background-color"], .rt th[style*="background-color"] { padding: 3px 8px; border-radius: 0; }
 .rt-tbl { border-radius: 0; background: var(--card); }
 .rt-tbl-lbl { font-size: 0.8125rem; font-weight: 600; color: var(--muted); padding: 0 4px; }
