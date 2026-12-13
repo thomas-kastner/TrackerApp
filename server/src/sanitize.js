@@ -5,10 +5,19 @@ import sanitizeHtml from "sanitize-html";
 const COLOR = [/^#[0-9a-f]{3,8}$/i, /^rgba?\(\s*[\d.]+%?\s*,\s*[\d.]+%?\s*,\s*[\d.]+%?\s*(,\s*[\d.]+\s*)?\)$/i, /^[a-z]{3,20}$/i];
 const ASSET = /^[a-f0-9]{32}$/;
 
+// table cells keep their style (colours are filtered below) and spans of 2 to 50
+function cellAttrs(a) {
+  const out = {};
+  if (a.style) out.style = a.style;
+  for (const k of ["colspan", "rowspan"]) if (/^\d{1,2}$/.test(a[k] || "") && +a[k] > 1 && +a[k] <= 50) out[k] = a[k];
+  return out;
+}
+
 export function cleanNotesHtml(html) {
   return sanitizeHtml(String(html || "").slice(0, 400000), {
-    allowedTags: ["b", "strong", "i", "em", "u", "s", "span", "p", "div", "br", "ul", "ol", "li", "img", "a", "font", "blockquote"],
-    allowedAttributes: { "*": ["style"], img: ["src", "data-asset", "alt"], a: ["href", "target", "rel"], font: ["color"] },
+    allowedTags: ["b", "strong", "i", "em", "u", "s", "span", "p", "div", "br", "ul", "ol", "li", "img", "a", "font", "blockquote",
+      "table", "thead", "tbody", "tfoot", "tr", "th", "td"],
+    allowedAttributes: { "*": ["style"], img: ["src", "data-asset", "alt"], a: ["href", "target", "rel"], font: ["color"], td: ["colspan", "rowspan"], th: ["colspan", "rowspan"] },
     allowedStyles: {
       "*": {
         color: COLOR,
@@ -22,6 +31,8 @@ export function cleanNotesHtml(html) {
     allowedSchemes: ["https"],
     allowProtocolRelative: false,
     transformTags: {
+      td: (_tag, a) => ({ tagName: "td", attribs: cellAttrs(a) }),
+      th: (_tag, a) => ({ tagName: "th", attribs: cellAttrs(a) }),
       // images only from the tracker's own file store
       img: (_tag, a) => (ASSET.test(a["data-asset"] || "")
         ? { tagName: "img", attribs: { src: "/_blob/" + a["data-asset"], "data-asset": a["data-asset"], alt: String(a.alt || "").slice(0, 200) } }
