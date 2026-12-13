@@ -35,7 +35,7 @@ const cleanText = (v, max) => str(v, max).replace(/[\u0000-\u0008\u000b\u000c\u0
 // ---------- shapes the page expects ----------
 export const itemOut = (r) => ({
   id: r.id, num: r.num, title: r.title, status: r.status, prio: r.prio, company: r.company, category: r.category, assigned: r.assigned || "", private: !!r.private,
-  due: r.due || "", dueTime: r.due_time || "", rep: r.rep || null,
+  due: r.due || "", dueTime: r.due_time || "", rep: r.rep || null, checklist: !!r.checklist,
   notes: r.notes, notesHtml: r.notes_html, attachments: r.attachments || [],
   createdAt: new Date(r.created_at).getTime(), updatedAt: new Date(r.updated_at).getTime(), updatedBy: r.updated_by || "",
 });
@@ -48,7 +48,7 @@ async function cleanItemInput(b) {
   if (!b || typeof b !== "object") throw err(400, "bad_request");
   const title = cleanText(b.title, 200);
   if (!title) throw err(400, "title_required", "Enter an item subject");
-  const rep = cleanRep(b.rep);
+  const checklist = b.checklist === true, rep = checklist ? null : cleanRep(b.rep);   // a checklist has no due date whatsoever
   const { list: statuses } = await loadStatuses(pool);
   const out = {
     title,
@@ -58,9 +58,10 @@ async function cleanItemInput(b) {
     category: cleanText(b.category, 60),
     assigned: cleanAssigned(b.assigned, true),
     private: b.private === true,
-    due: !rep && DATE_RE.test(b.due || "") ? b.due : "",
-    dueTime: !rep && DATE_RE.test(b.due || "") && TIME_RE.test(b.dueTime || "") ? b.dueTime : "",
+    due: !rep && !checklist && DATE_RE.test(b.due || "") ? b.due : "",
+    dueTime: !rep && !checklist && DATE_RE.test(b.due || "") && TIME_RE.test(b.dueTime || "") ? b.dueTime : "",
     rep,
+    checklist,
     notes: str(b.notes, 20000),
     notesHtml: cleanNotesHtml(b.notesHtml),
     attachments: [],
@@ -80,7 +81,7 @@ async function cleanItemInput(b) {
 
 // What changed, for the change log. The due rule is stored as data ("§{...}") so the page can show it in each person's language.
 // cleanRep fixes the key order (PostgreSQL jsonb reorders keys), so an unchanged rule compares equal
-const dueKey = (x) => (x.rep || x.due ? "§" + JSON.stringify({ due: x.due || "", dueTime: x.dueTime || "", rep: cleanRep(x.rep) }) : "");
+const dueKey = (x) => (x.checklist ? '§{"checklist":true}' : x.rep || x.due ? "§" + JSON.stringify({ due: x.due || "", dueTime: x.dueTime || "", rep: cleanRep(x.rep) }) : "");
 const attNames = (list) => (list || []).map((a) => a.name).join(", ");
 const view = (x) => ({ title: x.title, status: x.status, prio: x.prio, company: x.company, assigned: x.assigned || "", private: x.private ? "✓" : "", category: x.category, due: dueKey(x), notes: x.notes, attachments: attNames(x.attachments) });
 function diff(prev, next) {
@@ -152,17 +153,17 @@ export async function apiRoutes(app) {
       const changes = diff(prev, next);
       if (prev && !changes.length) return false;
       const vals = [id, next.title, next.status, next.prio, next.company, next.category, next.due || null, next.dueTime, next.rep ? JSON.stringify(next.rep) : null,
-        next.notes, next.notesHtml, JSON.stringify(next.attachments), req.user.id, next.assigned, next.private];
+        next.notes, next.notesHtml, JSON.stringify(next.attachments), req.user.id, next.assigned, next.private, next.checklist];
       if (prev) {
         await c.query(`update items set title=$2, status=$3, prio=$4, company=$5, category=$6, due=$7, due_time=$8, rep=$9, notes=$10, notes_html=$11,
-                         attachments=$12, updated_at=now(), updated_by=$13, assigned=$14, private=$15 where id=$1`, vals);
+                         attachments=$12, updated_at=now(), updated_by=$13, assigned=$14, private=$15, checklist=$16 where id=$1`, vals);
       } else {
         // the number is the server's: the lowest free one, so gaps from deleted items are used first
         await c.query("select pg_advisory_xact_lock(727275)");
         const num = (await c.query("select next_item_num() as n")).rows[0].n;
         if (!num) throw err(409, "numbers_full", "All item numbers (10001-99999) are in use");
-        await c.query(`insert into items (id, title, status, prio, company, category, due, due_time, rep, notes, notes_html, attachments, created_by, updated_by, assigned, private, num)
-                       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$13,$14,$15,$16)`, [...vals, num]);
+        await c.query(`insert into items (id, title, status, prio, company, category, due, due_time, rep, notes, notes_html, attachments, created_by, updated_by, assigned, private, checklist, num)
+                       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$13,$14,$15,$16,$17)`, [...vals, num]);
       }
       const action = !prev ? "created" : changes.length === 1 && changes[0].field === "status" ? "status" : "updated";
       await c.query("insert into change_log (action, item_id, item_title, by_user, changes) values ($1, $2, $3, $4, $5)", [action, id, next.title, req.user.id, JSON.stringify(changes)]);

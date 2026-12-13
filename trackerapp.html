@@ -628,6 +628,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
           <option value="open" data-de="Offenes Ende">Open end</option>
           <option value="date" data-de="Einmalig (Datum)">One date</option>
           <option value="rep" data-de="Wiederkehrend">Repeating</option>
+          <option value="check" data-de="Checkliste (ohne Fälligkeit)">Checklist (no due date)</option>
         </select></div>
     </div>
     <div class="field sched" id="schedRow" hidden>
@@ -1077,6 +1078,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
   // Plain-language rule, e.g. "Weekly on Tuesday, 13:00" / "Jährlich am 2. Dienstag im März, 08:00 Uhr"
   function dueText(it) {
     const r = it.rep, tm = (t) => (t ? ", " + t + L("", " Uhr") : "");
+    if (it.checklist) return L("Checklist", "Checkliste");
     if (!r) return it.due ? it.due + (it.dueTime ? " " + it.dueTime : "") : "";
     const unit = { day: ["days", "Tage"], week: ["weeks", "Wochen"], month: ["months", "Monate"], year: ["years", "Jahre"] }[r.f];
     let out = r.i === 1 ? L({ day: "Daily", week: "Weekly", month: "Monthly", year: "Yearly" }[r.f], { day: "Täglich", week: "Wöchentlich", month: "Monatlich", year: "Jährlich" }[r.f]) : L(`Every ${r.i} ${unit[0]}`, `Alle ${r.i} ${unit[1]}`);
@@ -1250,7 +1252,8 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
     private: d.private === true,
     due: /^\d{4}-\d{2}-\d{2}$/.test(d.due || "") ? d.due : "",
     dueTime: /^\d{2}:\d{2}$/.test(d.dueTime || "") ? d.dueTime : "",
-    rep: cleanRep(d.rep),
+    rep: d.checklist === true ? null : cleanRep(d.rep),
+    checklist: d.checklist === true,   // a checklist has no due date whatsoever
     notes: s(d.notes, 20000),
     notesHtml: typeof d.notesHtml === "string" ? d.notesHtml.slice(0, 200000) : "",
     attachments: Array.isArray(d.attachments) ? d.attachments.slice(0, 30).map(cleanAtt).filter(Boolean) : [],
@@ -1272,7 +1275,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
     if (field === "prio") return PRIO[v] || v;
     // the server stores the due rule as data, so it reads in the viewer's language
     if (field === "due" && v.startsWith("§")) {
-      try { const o = JSON.parse(v.slice(1)) || {}; return dueText({ due: DATE_RE.test(o.due || "") ? o.due : "", dueTime: TIME_RE.test(o.dueTime || "") ? o.dueTime : "", rep: cleanRep(o.rep) }) || L("Open end", "Offenes Ende"); }
+      try { const o = JSON.parse(v.slice(1)) || {}; return dueText({ checklist: o.checklist === true, due: DATE_RE.test(o.due || "") ? o.due : "", dueTime: TIME_RE.test(o.dueTime || "") ? o.dueTime : "", rep: cleanRep(o.rep) }) || L("Open end", "Offenes Ende"); }
       catch (_) { return v; }
     }
     if (field === "notes" && v.startsWith("§fmt§")) { const t = v.slice(5); return (t.length > 60 ? t.slice(0, 60) + "…" : t || "-") + L(" (formatting or images changed)", " (Formatierung oder Bilder geändert)"); }
@@ -1463,7 +1466,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
         due = el("td", "due rep", dueText(it));
         if (n && !closed) due.append(el("span", "next mono", L("next ", "nächster ") + (ymd(n) === today ? L("today", "heute") : ymd(n)) + (it.rep.t ? " " + it.rep.t : "")));
       } else {
-        const txt = it.due ? (it.due === today && !closed ? it.due + L(" today", " heute") : it.due) + (it.dueTime ? " " + it.dueTime : "") : L("Open end", "Offenes Ende");
+        const txt = it.checklist ? L("Checklist", "Checkliste") : it.due ? (it.due === today && !closed ? it.due + L(" today", " heute") : it.due) + (it.dueTime ? " " + it.dueTime : "") : L("Open end", "Offenes Ende");
         due = el("td", "due mono" + (late ? " late" : it.due ? "" : " dash"), txt);
       }
       if (late) due.title = L("Overdue", "Überfällig");
@@ -2265,7 +2268,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
     fc.replaceChildren(new Option("-", ""), ...allCats.map((c) => new Option(c, c)));
     fc.value = it ? it.category || "" : "";   // a new item always starts without a category
     const r = (it && it.rep) || null, td = new Date();
-    $("fDueKind").value = it ? (r ? "rep" : it.due ? "date" : "open") : "open";
+    $("fDueKind").value = it ? (it.checklist ? "check" : r ? "rep" : it.due ? "date" : "open") : "open";
     $("fDue").value = it ? it.due : "";
     fillSchedOptions();
     $("fEvery").value = String(r ? r.i : 1); $("fFreq").value = r ? r.f : "week";
@@ -2444,7 +2447,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
   // Read the due fields of the dialog: {due, dueTime, rep} or {err}
   function readSched() {
     const k = $("fDueKind").value, t = TIME_RE.test($("fTime").value) ? $("fTime").value : "";
-    if (k === "open") return { due: "", dueTime: "", rep: null };
+    if (k === "open" || k === "check") return { due: "", dueTime: "", rep: null, checklist: k === "check" };
     if (k === "date") return $("fDue").value ? { due: $("fDue").value, dueTime: t, rep: null } : { err: L("Pick a date, or choose Open end.", "Bitte ein Datum wählen oder „Offenes Ende“.") };
     const f = $("fFreq").value, by = (document.querySelector('input[name="fBy"]:checked') || {}).value || "day";
     const days = [...$("fDays").querySelectorAll('button[aria-pressed="true"]')].map((b) => +b.dataset.dow);
@@ -2455,7 +2458,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
   }
   function updateSched() {
     const k = $("fDueKind").value, f = $("fFreq").value;
-    $("schedRow").hidden = k === "open";
+    $("schedRow").hidden = k === "open" || k === "check";
     document.querySelectorAll("#schedRow [data-sched]").forEach((x) => {
       x.hidden = !x.dataset.sched.split(" ").includes(k) || (!!x.dataset.freq && !x.dataset.freq.split(" ").includes(f));
     });
@@ -2502,7 +2505,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
     }
     const sched = readSched();
     if (sched.err) { $("fErr").textContent = sched.err; $("fErr").hidden = false; return; }
-    const next = { title, status: $("fStatus").value, prio: $("fPrio").value, company: $("fCompany").value, assigned: assignList.join("; "), private: $("fPrivate").checked, category: $("fCat").value.trim(), due: sched.due, dueTime: sched.dueTime, rep: sched.rep,
+    const next = { title, status: $("fStatus").value, prio: $("fPrio").value, company: $("fCompany").value, assigned: assignList.join("; "), private: $("fPrivate").checked, category: $("fCat").value.trim(), due: sched.due, dueTime: sched.dueTime, rep: sched.rep, checklist: !!sched.checklist,
       notes: text, notesHtml: text || /<(img|table)/i.test(html) ? html : "", attachments: atts };
     const id = editingId || "i" + now.toString(36) + Math.random().toString(36).slice(2, 7);
     // Compare as text; attachments by their names
@@ -3186,7 +3189,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
   const apiMsg = (e) => (e && e.message) || (e && e.code) || L("Something went wrong", "Etwas ist schiefgegangen");
   const QUERY_HELP_EN = `Conditions, combined with and / or / not and brackets:
   overdue                     items past their due date
-  open   closed   repeating   private
+  open   closed   repeating   private   checklist
   prio >= high                asap, very high, high, medium, low
   status = doing              or status in (open, doing)
   category = "Server"         company ~ acme  (~ = contains)
@@ -3197,7 +3200,7 @@ Then optionally:  sort by overdue, due desc, prio   limit 50
 German works too: überfällig und prio >= hoch sortiere nach fällig`;
   const QUERY_HELP_DE = `Bedingungen, verknüpft mit und / oder / nicht und Klammern:
   überfällig                  Einträge nach ihrem Fälligkeitstermin
-  offen   abgeschlossen   wiederkehrend   privat
+  offen   abgeschlossen   wiederkehrend   privat   checkliste
   prio >= hoch                asap, sehr hoch, hoch, mittel, niedrig
   status = doing              oder status in (open, doing)
   kategorie = "Server"        firma ~ acme  (~ = enthält)
@@ -3208,7 +3211,7 @@ Danach optional:  sortiere nach überfällig, fällig absteigend, prio   max 50
 Englisch geht auch: overdue and prio >= high sort by due`;
   const JS_HELP = `// JavaScript (Admins). Gets items and today ("YYYY-MM-DD"), returns the items to keep.
 // Item fields: id num title notes status statusName closed private prio prioRank company category
-//              assigned ("a@x.de; b@y.de") due dueTime repeating overdue created updated attachments
+//              assigned ("a@x.de; b@y.de") due dueTime repeating checklist overdue created updated attachments
 return items.filter(i => i.overdue && i.prioRank <= 2)
             .sort((a, b) => a.due.localeCompare(b.due));`;
 
