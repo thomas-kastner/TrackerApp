@@ -27,6 +27,9 @@ export function cleanNotesHtml(html) {
         "text-decoration": [/^[a-z -]{1,40}$/],
         "text-decoration-line": [/^[a-z -]{1,40}$/],
       },
+      // table cells: width and height in pixels (set by dragging their borders)
+      td: { width: [/^\d{1,4}px$/], height: [/^\d{1,4}px$/] },
+      th: { width: [/^\d{1,4}px$/], height: [/^\d{1,4}px$/] },
     },
     allowedSchemes: ["https"],
     allowProtocolRelative: false,

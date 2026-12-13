@@ -286,6 +286,12 @@ td.due .next { display: block; font-size: 0.75rem; color: var(--muted); }
 .rt td[style*="background-color"], .rt th[style*="background-color"] { padding: 3px 8px; border-radius: 0; }
 .rt-tbl { border-radius: 0; background: var(--card); }
 .rt-tbl-lbl { font-size: 0.8125rem; font-weight: 600; color: var(--muted); padding: 0 4px; }
+.rt-size { display: inline-flex; align-items: center; gap: 4px; font-size: 0.8125rem; color: var(--heading); padding: 0 4px; }
+.rt-size input { width: 64px; height: 26px; border: 1px solid var(--line); border-radius: 0.25rem; background: var(--card); color: var(--body); padding: 0 4px; font: inherit; }
+.rt.rs-col, .rt.rs-col * { cursor: col-resize !important; }
+.rt.rs-row, .rt.rs-row * { cursor: row-resize !important; }
+.rt.resizing { user-select: none; }
+.rt td[style*="width"], .rt th[style*="width"], .note-view td[style*="width"], .note-view th[style*="width"] { min-width: 0; }
 .rt-btn.rt-danger { color: var(--red, #c0392b); }
 .rt-pop.tbl-pop { display: block; width: max-content; }
 .tbl-size { font-size: 0.8125rem; color: var(--heading); min-width: 170px; }
@@ -701,6 +707,10 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
             <button type="button" class="rt-btn wide" id="cellBtn" aria-haspopup="true" title="Shading of the selected cells" data-de-title="Schattierung der markierten Zellen" data-de="Zellfarbe">Cell colour</button>
             <div class="rt-pop" id="palCell" hidden></div>
           </div>
+          <span class="rt-sep"></span>
+          <label class="rt-size" title="Width of this column in pixels; empty = automatic. Or drag the right border of a cell." data-de-title="Breite dieser Spalte in Pixeln; leer = automatisch. Oder den rechten Rand einer Zelle ziehen."><span data-de="Breite">Width</span> <input type="number" id="tblW" min="20" max="2000" step="10" placeholder="auto"></label>
+          <label class="rt-size" title="Height of this row in pixels; empty = automatic. Or drag the bottom border of a cell." data-de-title="Höhe dieser Zeile in Pixeln; leer = automatisch. Oder den unteren Rand einer Zelle ziehen."><span data-de="Höhe">Height</span> <input type="number" id="tblH" min="16" max="2000" step="5" placeholder="auto"></label>
+          <button type="button" class="rt-btn wide" data-tbl="autoSize" title="Remove all widths and heights of this table" data-de-title="Alle Breiten und Höhen dieser Tabelle entfernen" data-de="Größe automatisch">Auto size</button>
           <button type="button" class="rt-btn wide rt-danger" data-tbl="delTable" data-de="Tabelle löschen">Delete table</button>
         </div>
         <div class="rt" id="fNotes" contenteditable="true" role="textbox" aria-multiline="true" aria-labelledby="fNotesLbl" data-placeholder="Notes. Paste screenshots straight in." data-de-dph="Notizen. Screenshots einfach einfügen."></div>
@@ -1090,14 +1100,15 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
     "TABLE", "THEAD", "TBODY", "TFOOT", "TR", "TH", "TD"]);
   const DROP_TAGS = new Set(["SCRIPT", "STYLE", "IFRAME", "OBJECT", "EMBED", "LINK", "META", "TEMPLATE", "SVG", "MATH", "FORM", "INPUT", "BUTTON", "TEXTAREA", "SELECT", "VIDEO", "AUDIO", "CANVAS", "NOSCRIPT", "HEAD", "TITLE"]);
   const COLOR = /^(#[0-9a-f]{3,8}|rgba?\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*(,\s*(0|1|0?\.\d+)\s*)?\))$/i;
-  function cleanStyle(src) {
-    const out = [];
+  function cleanStyle(src, tag) {
+    const out = [], cell = tag === "TD" || tag === "TH";
     (src || "").split(";").forEach((decl) => {
       const i = decl.indexOf(":"); if (i < 0) return;
       const p = decl.slice(0, i).trim().toLowerCase(), v = decl.slice(i + 1).trim().toLowerCase();
       if ((p === "color" || p === "background-color") && COLOR.test(v)) out.push(p + ": " + v);
       else if (p === "font-weight" && (v === "bold" || v === "700")) out.push("font-weight: bold");
       else if (p === "font-style" && v === "italic") out.push("font-style: italic");
+      else if (cell && (p === "width" || p === "height") && /^\d{1,4}(\.\d+)?px$/.test(v)) out.push(p + ": " + Math.round(parseFloat(v)) + "px");
       else if (p === "text-decoration" || p === "text-decoration-line") { if (/underline/.test(v)) out.push("text-decoration: underline"); }
     });
     return out.join("; ");
@@ -1131,7 +1142,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
           const h = elx.getAttribute("href") || "";
           if (/^https:\/\//i.test(h) || /^\/_blob\/[a-f0-9]{32}$/.test(h)) { keep.href = h; keep.target = "_blank"; keep.rel = "noopener noreferrer"; }
         }
-        const st = cleanStyle(elx.getAttribute("style"));
+        const st = cleanStyle(elx.getAttribute("style"), elx.tagName);
         if (st && elx.tagName !== "IMG") keep.style = st;
         [...elx.attributes].forEach((a) => elx.removeAttribute(a.name));
         Object.entries(keep).forEach(([k, v]) => elx.setAttribute(k, v));
@@ -2720,6 +2731,8 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
         c.replaceWith(x);
       });
       caretInto(tr === first ? first.cells[Math.min(ci, first.cells.length - 1)] : cell);
+    } else if (op === "autoSize") {
+      table.querySelectorAll("td, th").forEach((c) => { c.style.width = c.style.height = ""; if (!c.getAttribute("style")) c.removeAttribute("style"); });
     } else if (op === "delTable") dropTable();
     notesChanged(); updateTableBar();
     return made;
@@ -2736,12 +2749,62 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
   function updateTableBar() {
     const cell = canWrite ? curCell() : null;
     $("rtTbl").hidden = !cell;
+    if (cell && document.activeElement !== $("tblW")) $("tblW").value = parseInt(cell.style.width, 10) || "";
+    if (cell && document.activeElement !== $("tblH")) $("tblH").value = parseInt(cell.style.height, 10) || "";
     if (cell) { const first = cell.closest("table").rows[0]; $("rtTbl").querySelector('[data-tbl="header"]').setAttribute("aria-pressed", String(!!(first && first.cells[0] && first.cells[0].tagName === "TH"))); }
   }
   document.addEventListener("selectionchange", () => {
     if (!$("dlg").open) return;
     const sel = getSelection();
     if (sel.rangeCount && $("fNotes").contains(sel.getRangeAt(0).startContainer)) { saveRange(); updateTableBar(); }
+  });
+  // column width / row height: the same value on every cell of the column or row; empty = automatic
+  function setColWidth(cell, px) {
+    const ci = cell.cellIndex;
+    [...cell.closest("table").rows].forEach((r) => { const c = r.cells[ci]; if (c) { c.style.width = px ? px + "px" : ""; if (!c.getAttribute("style")) c.removeAttribute("style"); } });
+  }
+  function setRowHeight(cell, px) {
+    [...cell.parentNode.cells].forEach((c) => { c.style.height = px ? px + "px" : ""; if (!c.getAttribute("style")) c.removeAttribute("style"); });
+  }
+  const sizeVal = (v, min) => { const n = Math.round(+v); return v === "" || !n ? 0 : Math.min(2000, Math.max(min, n)); };
+  $("tblW").addEventListener("change", () => { const c = curCell(); if (c && canWrite) { setColWidth(c, sizeVal($("tblW").value, 20)); notesChanged(); } });
+  $("tblH").addEventListener("change", () => { const c = curCell(); if (c && canWrite) { setRowHeight(c, sizeVal($("tblH").value, 16)); notesChanged(); } });
+  ["tblW", "tblH"].forEach((id) => $(id).addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); $(id).dispatchEvent(new Event("change")); } }));
+  // dragging a cell's right border sets the column width, its bottom border the row height (as in Outlook)
+  let resize = null;
+  const EDGE = 5;
+  function edgeAt(e) {
+    const cell = e.target.closest && e.target.closest("td, th");
+    if (!cell || !$("fNotes").contains(cell)) return null;
+    const r = cell.getBoundingClientRect();
+    if (r.right - e.clientX <= EDGE && r.right - e.clientX >= -2) return { cell, kind: "col", r };
+    if (r.bottom - e.clientY <= EDGE && r.bottom - e.clientY >= -2) return { cell, kind: "row", r };
+    return null;
+  }
+  ed.addEventListener("mousemove", (e) => {
+    if (resize || !canWrite) return;
+    const hit = edgeAt(e);
+    ed.classList.toggle("rs-col", !!hit && hit.kind === "col");
+    ed.classList.toggle("rs-row", !!hit && hit.kind === "row");
+  });
+  ed.addEventListener("mouseleave", () => { if (!resize) ed.classList.remove("rs-col", "rs-row"); });
+  ed.addEventListener("mousedown", (e) => {
+    if (!canWrite || e.button !== 0) return;
+    const hit = edgeAt(e); if (!hit) return;
+    e.preventDefault();
+    resize = { ...hit, x: e.clientX, y: e.clientY, w: hit.r.width, h: hit.r.height };
+    ed.classList.add("resizing");
+  });
+  document.addEventListener("mousemove", (e) => {
+    if (!resize) return;
+    if (resize.kind === "col") setColWidth(resize.cell, Math.max(20, Math.round(resize.w + e.clientX - resize.x)));
+    else setRowHeight(resize.cell, Math.max(16, Math.round(resize.h + e.clientY - resize.y)));
+  });
+  document.addEventListener("mouseup", () => {
+    if (!resize) return;
+    const cell = resize.cell; resize = null;
+    ed.classList.remove("resizing", "rs-col", "rs-row");
+    caretInto(cell); notesChanged();
   });
   $("rtTbl").addEventListener("mousedown", (e) => { if (e.target.closest("button")) e.preventDefault(); });   // keep the cursor in the cell
   $("rtTbl").addEventListener("click", (e) => {
