@@ -249,7 +249,7 @@ td.due .next { display: block; font-size: 0.75rem; color: var(--muted); }
 
 /* Rich-text notes */
 .lbl { font-size: 0.75rem; font-weight: 600; color: var(--heading); }
-.rt-wrap { border: 1px solid var(--line); border-radius: var(--radius); background: var(--card); }
+.rt-wrap { min-width: 0; border: 1px solid var(--line); border-radius: var(--radius); background: var(--card); }
 .rt-wrap:focus-within { border-color: var(--teal); box-shadow: var(--focus); }
 .rt-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 4px; border-bottom: 1px solid var(--line); background: var(--tert); border-radius: var(--radius) var(--radius) 0 0; }
 .rt-btn { min-width: 30px; height: 28px; padding: 0 6px; display: inline-flex; align-items: center; justify-content: center; gap: 3px; background: none; border: 1px solid transparent; border-radius: 0.25rem; color: var(--heading); cursor: pointer; font-size: 0.875rem; line-height: 1; }
@@ -265,7 +265,8 @@ td.due .next { display: block; font-size: 0.75rem; color: var(--muted); }
 .rt-pop { position: absolute; z-index: 40; top: calc(100% + 4px); left: 0; display: grid; grid-template-columns: repeat(4, 26px); gap: 6px; padding: 8px; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 6px 18px rgb(11 32 56 / 0.2); }
 .rt-pop button { width: 26px; height: 26px; border-radius: 4px; border: 1px solid var(--line); cursor: pointer; padding: 0; }
 .rt-pop button.none { background: var(--card); color: var(--muted); font-size: 0.7rem; }
-.rt { min-height: 140px; max-height: 420px; overflow-y: auto; padding: 10px 12px; color: var(--body); line-height: 1.55; overflow-wrap: anywhere; }
+/* wide tables scroll sideways inside the editor instead of being squeezed */
+.rt { min-width: 0; min-height: 140px; max-height: 420px; overflow: auto; padding: 10px 12px; color: var(--body); line-height: 1.55; overflow-wrap: anywhere; }
 .rt:focus { outline: 0; }
 .rt:empty::before { content: attr(data-placeholder); color: var(--muted); }
 .rt[contenteditable="false"] { background: var(--tert); }
@@ -280,7 +281,9 @@ td.due .next { display: block; font-size: 0.75rem; color: var(--muted); }
 .rt blockquote { margin: 0 0 0 1.6em; padding: 0; border: 0; }
 .rt [style*="background-color"] { color: #0b2038; border-radius: 2px; padding: 0 1px; }
 .rt p, .rt div { margin: 0; }
-.rt table, .note-view table { border-collapse: collapse; margin: 6px 0; max-width: 100%; }
+.rt table, .note-view table { border-collapse: collapse; margin: 6px 0; }
+/* once columns have widths the table is as wide as its columns, also wider than the editor */
+.rt table:has(td[style*="width"], th[style*="width"]), .note-view table:has(td[style*="width"], th[style*="width"]) { width: max-content; }
 .rt td, .rt th, .note-view td, .note-view th { border: 1px solid #9fb0bf; padding: 3px 8px; min-width: 48px; vertical-align: top; text-align: left; overflow-wrap: normal; }
 .rt th, .note-view th { background: var(--tert); font-weight: 600; color: var(--heading); }
 .rt td[style*="background-color"], .rt th[style*="background-color"] { padding: 3px 8px; border-radius: 0; }
@@ -2759,9 +2762,13 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
     if (sel.rangeCount && $("fNotes").contains(sel.getRangeAt(0).startContainer)) { saveRange(); updateTableBar(); }
   });
   // column width / row height: the same value on every cell of the column or row; empty = automatic
+  const contentW = (c) => Math.round(parseFloat(getComputedStyle(c).width) || c.getBoundingClientRect().width);
   function setColWidth(cell, px) {
-    const ci = cell.cellIndex;
-    [...cell.closest("table").rows].forEach((r) => { const c = r.cells[ci]; if (c) { c.style.width = px ? px + "px" : ""; if (!c.getAttribute("style")) c.removeAttribute("style"); } });
+    const ci = cell.cellIndex, table = cell.closest("table");
+    // as in Outlook: when one column gets a width, the others keep the width they have now
+    if (px) [...table.rows].forEach((r) => [...r.cells].forEach((c) => { if (!c.style.width && c.colSpan === 1) c.dataset.w = contentW(c); }));
+    table.querySelectorAll("[data-w]").forEach((c) => { c.style.width = c.dataset.w + "px"; c.removeAttribute("data-w"); });
+    [...table.rows].forEach((r) => { const c = r.cells[ci]; if (c) { c.style.width = px ? px + "px" : ""; if (!c.getAttribute("style")) c.removeAttribute("style"); } });
   }
   function setRowHeight(cell, px) {
     [...cell.parentNode.cells].forEach((c) => { c.style.height = px ? px + "px" : ""; if (!c.getAttribute("style")) c.removeAttribute("style"); });
@@ -2792,7 +2799,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
     if (!canWrite || e.button !== 0) return;
     const hit = edgeAt(e); if (!hit) return;
     e.preventDefault();
-    resize = { ...hit, x: e.clientX, y: e.clientY, w: hit.r.width, h: hit.r.height };
+    resize = { ...hit, x: e.clientX, y: e.clientY, w: contentW(hit.cell), h: Math.round(parseFloat(getComputedStyle(hit.cell).height) || hit.r.height) };
     ed.classList.add("resizing");
   });
   document.addEventListener("mousemove", (e) => {
