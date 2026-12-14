@@ -1081,7 +1081,8 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
     return null;
   }
   // Plain-language rule, e.g. "Weekly on Tuesday, 13:00" / "Jährlich am 2. Dienstag im März, 08:00 Uhr"
-  function dueText(it) {
+  // short: without the "until ..." part (dialog hint and list); the change log and export keep it
+  function dueText(it, short) {
     const r = it.rep, tm = (t) => (t ? ", " + t + L("", " Uhr") : "");
     if (it.checklist) return L("Checklist", "Checkliste");
     if (!r) return it.due ? it.due + (it.dueTime ? " " + it.dueTime : "") : "";
@@ -1091,7 +1092,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
     if (r.f === "week" && r.days && r.days.length) out += L(" on ", " am ") + r.days.map((d) => dowName(d, r.days.length > 1 ? "short" : "long")).join(", ");
     if (r.f === "month") out += r.by === "nth" ? L(` on the ${ord(r.nth)} ${dowName(r.dow)}`, ` am ${ord(r.nth)} ${dowName(r.dow)}`) : r.d === -1 ? L(" on the last day", " am letzten Tag") : L(` on day ${r.d}`, ` am ${r.d}.`);
     if (r.f === "year") { const mn = monthName(r.m); out += r.by === "nth" ? L(` on the ${ord(r.nth)} ${dowName(r.dow)} of ${mn}`, ` am ${ord(r.nth)} ${dowName(r.dow)} im ${mn}`) : r.d === -1 ? L(` on the last day of ${mn}`, ` am letzten Tag im ${mn}`) : L(` on ${r.d} ${mn}`, ` am ${r.d}. ${mn}`); }
-    return out + tm(r.t) + (r.until ? L(" until ", " bis ") + r.until : "");
+    return out + tm(r.t) + (r.until && !short ? L(" until ", " bis ") + r.until : "");
   }
   const isLate = (it) => { if (isClosed(it) || it.rep || !it.due) return false; return nextDue(it) < new Date(); };
   const s = (v, max) => (typeof v === "string" ? v : "").slice(0, max);
@@ -1468,7 +1469,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
       let due;
       if (it.rep) {
         const n = nextDue(it);
-        due = el("td", "due rep", dueText(it));
+        due = el("td", "due rep", dueText(it, true));
         if (n && !closed) due.append(el("span", "next mono", L("next ", "nächster ") + (ymd(n) === today ? L("today", "heute") : ymd(n)) + (it.rep.t ? " " + it.rep.t : "")));
       } else {
         const txt = it.checklist ? L("Checklist", "Checkliste") : it.due ? (it.due === today && !closed ? it.due + L(" today", " heute") : it.due) + (it.dueTime ? " " + it.dueTime : "") : L("Open end", "Offenes Ende");
@@ -2480,7 +2481,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
     else if (sc.rep) {
       const next = []; let at = nextDue(sc);
       while (at && next.length < 3) { next.push(ymd(at) + (sc.rep.t ? " " + sc.rep.t : "")); at = nextDue(sc, new Date(at.getTime() + 60000)); }
-      hint = dueText(sc) + " · " + (next.length ? L("next: ", "nächste Termine: ") + next.join(", ") : L("no further dates", "keine weiteren Termine"));
+      hint = dueText(sc, true) + " · " + (next.length ? L("next: ", "nächste Termine: ") + next.join(", ") : L("no further dates", "keine weiteren Termine"));
     } else if (k === "date" && !sc.dueTime) hint = L("Without a time the item is due at the end of the day.", "Ohne Uhrzeit ist der Eintrag zum Tagesende fällig.");
     $("schedHint").textContent = hint; $("schedHint").hidden = !hint;
   }
