@@ -730,6 +730,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
     <div class="actions">
       <button class="btn btn-danger" id="delBtn" type="button" hidden>Delete</button>
       <div class="right">
+        <button class="btn" id="histBtn" type="button" aria-expanded="false" aria-controls="hist" hidden>History</button>
         <button class="btn" id="cancelBtn" type="button">Cancel</button>
         <button class="btn btn-primary" id="saveBtn" type="submit" data-de="Speichern">Save</button>
       </div>
@@ -2242,9 +2243,15 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
   }
 
   // ---------- editor ----------
+  // the history shows only on request (History button next to Cancel); closed again for every item opened
+  let histOpen = false;
   function renderHistory(id) {
-    const entries = logs.filter((l) => l.itemId === id);
-    $("hist").hidden = !entries.length;
+    const entries = logs.filter((l) => l.itemId === id), b = $("histBtn");
+    b.hidden = !entries.length;
+    b.textContent = L("History", "Verlauf") + " (" + entries.length + ")";
+    b.setAttribute("aria-expanded", String(histOpen && !!entries.length));
+    b.title = histOpen ? L("Hide the history", "Verlauf ausblenden") : L("Show the history of this item", "Verlauf dieses Eintrags anzeigen");
+    $("hist").hidden = !entries.length || !histOpen;
     $("histList").replaceChildren(...entries.slice(0, 30).map((l) => {
       const li = el("li");
       li.append(el("span", "meta mono", stamp(l.at) + " · " + whoName(l.by)), describe(l));
@@ -2296,7 +2303,8 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
     $("cancelBtn").textContent = canWrite ? L("Cancel", "Abbrechen") : L("Close", "Schließen");
     $("form").querySelectorAll("input,select,textarea").forEach((x) => (x.disabled = !canWrite));
     renderAssignRecent();
-    if (it) renderHistory(it.id); else $("hist").hidden = true;
+    histOpen = false;
+    if (it) renderHistory(it.id); else { $("hist").hidden = true; $("histBtn").hidden = true; }
     $("dlg").showModal();
     if (canWrite) $("fTitle").focus();
   }
@@ -2829,6 +2837,11 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
   });
 
   $("cancelBtn").addEventListener("click", () => $("dlg").close());
+  $("histBtn").addEventListener("click", () => {
+    histOpen = !histOpen;
+    if (editingId) renderHistory(editingId);
+    if (histOpen) $("hist").scrollIntoView({ block: "nearest", behavior: "smooth" });
+  });
   $("delBtn").addEventListener("click", del);
   $("rows").addEventListener("click", (e) => {
     const d = e.target.closest("[data-del-item]");
