@@ -636,7 +636,6 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
         </select></div>
     </div>
     <div class="field sched" id="schedRow" hidden>
-      <div class="sched-line" data-sched="date"><input id="fDue" type="date" aria-label="Date" data-de-aria="Datum"></div>
       <div class="sched-line" data-sched="rep">
         <label for="fEvery" data-de="Alle">Every</label><input id="fEvery" type="number" min="1" max="99" value="1">
         <select id="fFreq" aria-label="Unit" data-de-aria="Einheit">
@@ -657,6 +656,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
         <select id="fDow" aria-label="Weekday" data-de-aria="Wochentag"></select>
       </div>
       <div class="sched-line" data-sched="date rep">
+        <input id="fDue" type="date" aria-label="Date" data-de-aria="Datum" data-sched="date">
         <label for="fTime" data-de="um">at</label><input id="fTime" type="time" title="Optional" data-de-title="Optional">
         <span class="sched-line" data-sched="rep"><label for="fFrom" data-de="ab">from</label><input id="fFrom" type="date"><label for="fUntil" data-de="bis">until</label><input id="fUntil" type="date" title="Optional" data-de-title="Optional"></span>
       </div>
