@@ -470,6 +470,7 @@ dialog::backdrop { background: rgb(11 32 56 / 0.55); }
 #dlg .dlg-grip:hover { opacity: 1; }
 #dlg .dlg-head { cursor: move; user-select: none; touch-action: none; flex: none; }
 #dlg .rt { resize: vertical; }
+.rt a[href] { cursor: pointer; }
 #dlg .rt[style*="height"] { max-height: none; }
 form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
 .field { display: grid; gap: 4px; min-width: 0; }
@@ -2704,6 +2705,16 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
     e.preventDefault();
     document.execCommand(e.shiftKey ? "outdent" : "indent", false, null);
     saveRange();
+  });
+  // a click on a link in the notes opens it in a new tab (in the editor a click would only place the cursor);
+  // to change the link text, select it with the keyboard or by dragging
+  ed.addEventListener("click", (e) => {
+    const a = e.target.closest && e.target.closest("a[href]");
+    if (!a || !ed.contains(a) || e.button !== 0) return;
+    const sel = getSelection();
+    if (sel && !sel.isCollapsed && a.contains(sel.anchorNode)) return;   // text was selected by dragging: keep editing
+    e.preventDefault();
+    window.open(a.href, "_blank", "noopener,noreferrer");
   });
   ed.addEventListener("dragover", (e) => { if (canWrite && e.dataTransfer && [...e.dataTransfer.types].includes("Files")) e.preventDefault(); });
   ed.addEventListener("drop", (e) => {
