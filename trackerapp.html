@@ -461,6 +461,16 @@ dialog { border: 1px solid var(--line-soft); border-radius: var(--radius-lg); ba
 dialog::backdrop { background: rgb(11 32 56 / 0.55); }
 .dlg-head { background: var(--ink); color: #ffffff; padding: 14px 20px; border-bottom: 3px solid var(--teal); }
 .dlg-head h2 { margin: 0; font-size: 1.1rem; font-weight: 700; }
+/* the item window: drag the title bar to move it, the bottom right corner to resize it; double-click the title bar = back to normal */
+#dlg { min-width: min(360px, calc(100vw - 16px)); min-height: 240px; max-width: calc(100vw - 16px); max-height: calc(100vh - 16px); }
+#dlg[open] { display: flex; flex-direction: column; overflow: hidden; }
+#dlg > form { flex: 1 1 auto; min-height: 0; overflow: auto; }
+#dlg .dlg-grip { position: absolute; right: 0; bottom: 0; width: 18px; height: 18px; cursor: nwse-resize; touch-action: none; z-index: 2;
+  background: linear-gradient(135deg, transparent 50%, var(--muted) 50%, var(--muted) 56%, transparent 56%, transparent 68%, var(--muted) 68%, var(--muted) 74%, transparent 74%, transparent 86%, var(--muted) 86%, var(--muted) 92%, transparent 92%); opacity: 0.7; }
+#dlg .dlg-grip:hover { opacity: 1; }
+#dlg .dlg-head { cursor: move; user-select: none; touch-action: none; flex: none; }
+#dlg .rt { resize: vertical; }
+#dlg .rt[style*="height"] { max-height: none; }
 form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
 .field { display: grid; gap: 4px; min-width: 0; }
 .field label { font-size: 0.75rem; font-weight: 600; color: var(--heading); }
@@ -616,7 +626,8 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
 </main>
 
 <dialog id="dlg" aria-labelledby="dlgTitle">
-  <div class="dlg-head"><h2 id="dlgTitle">New item</h2></div>
+  <div class="dlg-head" title="Drag to move, double-click for the normal size and place" data-de-title="Ziehen zum Verschieben, Doppelklick für normale Größe und Position"><h2 id="dlgTitle">New item</h2></div>
+  <div class="dlg-grip" id="dlgGrip" title="Drag to resize" data-de-title="Ziehen, um die Größe zu ändern"></div>
   <form class="edit" id="form" novalidate>
     <div class="field"><label for="fTitle" data-de="Betreff">Item subject</label><input id="fTitle" maxlength="200" autocomplete="off"></div>
     <div class="field"><label for="fCompany" data-de="Firma">Company</label>
@@ -2633,6 +2644,36 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
     if (b.id === "attBtn") { closePals(); $("attFile").click(); }
   });
   $("dlg").addEventListener("click", (e) => { if (!e.target.closest(".rt-pop-wrap")) closePals(); });
+  // move the item window by its title bar; it keeps its place and size until the page is reloaded
+  (() => {
+    const dlg = $("dlg"), head = dlg.querySelector(".dlg-head");
+    const place = (x, y) => {
+      const w = dlg.offsetWidth;
+      dlg.style.left = Math.round(Math.min(Math.max(x, 60 - w), innerWidth - 60)) + "px";
+      const top = Math.round(Math.min(Math.max(y, 0), innerHeight - 250));
+      dlg.style.top = top + "px";
+      dlg.style.maxHeight = (innerHeight - top - 8) + "px";   // the bottom edge (with the resize corner) stays on screen
+    };
+    // from the centre to a fixed place, so moving and resizing start where the window is now
+    const pin = () => { const r = dlg.getBoundingClientRect(); Object.assign(dlg.style, { margin: "0", right: "auto", bottom: "auto", width: r.width + "px" }); place(r.left, r.top); return r; };
+    const drag = (node, onMove) => node.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0) return;
+      const r = pin(), start = { x: e.clientX, y: e.clientY, r };
+      node.setPointerCapture(e.pointerId);
+      const move = (ev) => onMove(ev.clientX - start.x, ev.clientY - start.y, start.r);
+      const up = () => { node.removeEventListener("pointermove", move); node.removeEventListener("pointerup", up); node.removeEventListener("pointercancel", up); };
+      node.addEventListener("pointermove", move); node.addEventListener("pointerup", up); node.addEventListener("pointercancel", up);
+      e.preventDefault();
+    });
+    drag(head, (dx, dy, r) => place(r.left + dx, r.top + dy));
+    drag($("dlgGrip"), (dx, dy, r) => {
+      dlg.style.width = Math.round(Math.min(Math.max(r.width + dx, 360), innerWidth - r.left - 8)) + "px";
+      dlg.style.height = Math.round(Math.min(Math.max(r.height + dy, 240), innerHeight - r.top - 8)) + "px";
+    });
+    head.addEventListener("dblclick", () => { ["margin", "right", "bottom", "left", "top", "width", "height", "maxHeight"].forEach((k) => { dlg.style[k] = ""; }); });
+    // after the browser window got smaller, bring a moved window back into view when it opens
+    dlg.addEventListener("toggle", () => { if (dlg.open && dlg.style.left) place(parseFloat(dlg.style.left), parseFloat(dlg.style.top)); });
+  })();
   $("imgFile").addEventListener("change", (e) => { const f = [...e.target.files]; e.target.value = ""; insertImages(f); });
   $("attFile").addEventListener("change", (e) => { const f = [...e.target.files]; e.target.value = ""; addAttachments(f); });
   ed.addEventListener("paste", (e) => {
