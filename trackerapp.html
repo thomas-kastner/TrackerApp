@@ -1646,8 +1646,9 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
     $("delLogCancel").hidden = !delArmed;
   }
   function presetDelRange() {
-    const d = new Date(), t = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
-    $("delFrom").value = d.getFullYear() + "-01-01"; $("delTo").value = t; $("delToTime").value = "13:00";   // from 1 January of this year
+    // from 1 January of this year to yesterday, 23:00 (on 1 January: the whole last year)
+    const d = new Date(), y = new Date(d.getFullYear(), d.getMonth(), d.getDate() - 1);
+    $("delFrom").value = y.getFullYear() + "-01-01"; $("delTo").value = ymd(y); $("delToTime").value = "23:00";
   }
   function disarm() { delArmed = false; updateDelBtn(); }
   async function deleteLogRange() {
