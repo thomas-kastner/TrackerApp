@@ -3518,7 +3518,7 @@ return items.filter(i => i.overdue && i.prioRank <= 2)
   // Columns a job sends, in their fixed order; "Assigned to" brings "Private" along (as in the app)
   const JOB_COLS = () => [
     ["num", L("No.", "Nr.")], ["title", L("Subject", "Betreff")], ["notes", L("Notes", "Notizen")], ["status", "Status"], ["prio", L("Priority", "Priorität")],
-    ["company", L("Company", "Firma")], ["category", L("Category", "Kategorie")], ["assigned", L("Assigned to + Private", "Zugewiesen an + Privat")],
+    ["company", L("Company", "Firma")], ["category", L("Category", "Kategorie")], ["assigned", L("Assigned to + Private", "Zugewiesen an + Privat")], ["outlook", "Outlook"],
     ["due", L("Due", "Fällig")], ["time", L("Time", "Uhrzeit")], ["overdue", L("Overdue", "Überfällig")], ["created", L("Created", "Angelegt")], ["updated", L("Changed", "Geändert")],
   ];
   const JOB_COLS_DEFAULT = ["num", "title", "status", "prio", "company", "category", "assigned", "private", "due", "time", "overdue", "created", "updated"];

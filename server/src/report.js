@@ -3,8 +3,8 @@
 import ExcelJS from "exceljs";
 
 const T = {
-  en: { sheet: "Items", num: "No.", title: "Subject", notes: "Notes", status: "Status", prio: "Priority", company: "Company", category: "Category", assigned: "Assigned to", private: "Private", due: "Due", time: "Time", overdue: "Overdue", created: "Created", updated: "Changed", yes: "yes" },
-  de: { sheet: "Einträge", num: "Nr.", title: "Betreff", notes: "Notizen", status: "Status", prio: "Priorität", company: "Firma", category: "Kategorie", assigned: "Zugewiesen an", private: "Privat", due: "Fällig", time: "Uhrzeit", overdue: "Überfällig", created: "Angelegt", updated: "Geändert", yes: "ja" },
+  en: { sheet: "Items", num: "No.", title: "Subject", notes: "Notes", status: "Status", prio: "Priority", company: "Company", category: "Category", assigned: "Assigned to", private: "Private", outlook: "Outlook", due: "Due", time: "Time", overdue: "Overdue", created: "Created", updated: "Changed", yes: "yes" },
+  de: { sheet: "Einträge", num: "Nr.", title: "Betreff", notes: "Notizen", status: "Status", prio: "Priorität", company: "Firma", category: "Kategorie", assigned: "Zugewiesen an", private: "Privat", outlook: "Outlook", due: "Fällig", time: "Uhrzeit", overdue: "Überfällig", created: "Angelegt", updated: "Geändert", yes: "ja" },
 };
 
 // Private as a checkbox symbol, so it reads like the checkbox in the app
@@ -25,6 +25,7 @@ const COLS = [
   { key: "category", width: 18, xl: (v) => v.category },
   { key: "assigned", width: 30, xl: (v) => v.assigned || "" },
   { key: "private", width: 9, align: "center", xl: (v) => box(v.private) },
+  { key: "outlook", width: 9, align: "center", xl: (v) => box(v.outlook) },
   { key: "due", width: 12, date: true, xl: (v) => asDate(v.due), html: (v, de) => fmtDay(v.due, de) },
   { key: "time", width: 8, xl: (v) => v.dueTime || "" },
   { key: "overdue", width: 11, xl: (v, de, t) => (v.overdue ? t.yes : "") },
@@ -32,7 +33,7 @@ const COLS = [
   { key: "updated", width: 12, date: true, xl: (v) => asDate(v.updated), html: (v, de) => fmtDay(v.updated, de) },
 ];
 export const COLUMN_KEYS = COLS.map((c) => c.key);
-export const DEFAULT_COLUMNS = COLUMN_KEYS.filter((k) => k !== "notes");
+export const DEFAULT_COLUMNS = COLUMN_KEYS.filter((k) => k !== "notes" && k !== "outlook");   // jobs without own choice keep their columns
 
 // A job's choice → the columns to use, in the job's order. Unknown and repeated keys are dropped;
 // "private" always sits right after "assigned" (and only with it). Nothing left = the default.
