@@ -157,11 +157,15 @@ export async function syncCalendar({ lang = "de", mail: given } = {}) {
       } else {
         if (row && !it) await q("delete from calendar_sync where item_id = $1", [id]);
         else if (it && it.outlook) {
+          // ticked, but not ready yet: no date, no address or closed
           const why = closed.has(it.status) ? "closed" : !to.length ? "no_recipients" : "no_date";
           await q(`insert into calendar_sync (item_id, seq, recipients, status, message) values ($1, -1, '{}', 'waiting', $2)
                    on conflict (item_id) do update set status = 'waiting', message = $2`, [id, why]);
+          c.skipped++;
         }
-        c.skipped++;
+        // unticked and never sent (or already cancelled): forget a "waiting" or failed first try; a cancelled one
+        // stays, so a new invitation later gets a higher SEQUENCE than the cancellation
+        else if (row && row.seq < 0) await q("delete from calendar_sync where item_id = $1", [id]);
       }
     } catch (e) {
       const msg = String((e && e.message) || e).slice(0, 300);
