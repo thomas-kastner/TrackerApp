@@ -838,7 +838,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
       <div class="job-form" id="jobForm" hidden>
         <div class="field"><label for="jAction" data-de="Art des Jobs">Kind of job</label>
           <select id="jAction"><option value="mail_report" data-de="Liste per Mail (Excel)">List by mail (Excel)</option><option value="outlook_sync" data-de="Outlook-Termine (Einträge mit Haken „Outlook“)">Outlook appointments (items with the Outlook box)</option></select>
-          <small class="hint job-sync" data-de="Jeder Eintrag mit Haken „Outlook“ und einem Datum oder einer Wiederholung geht als Kalendereinladung an seine Adressen unter „Zugewiesen an“. Geänderte Einträge werden aktualisiert, Einträge ohne Haken, abgeschlossene und gelöschte abgesagt.">Each item with the Outlook box and a date or repeat rule goes as a calendar invitation to its addresses under "Assigned to". Changed items are updated; unticked, closed and deleted ones are cancelled.</small></div>
+          <small class="hint job-sync" data-de="Jeder Eintrag mit Haken „Outlook“ und einem Datum oder einer Wiederholung kommt als Termin in den Outlook-Kalender des Kontos unter Einstellungen → Mail (Microsoft Graph); Adressen unter „Zugewiesen an“ werden eingeladen. Geänderte Einträge werden aktualisiert, Einträge ohne Haken, abgeschlossene und gelöschte entfernt. Voraussetzung: Anmeldung mit Microsoft mit Kalender-Zugriff.">Each item with the Outlook box and a date or repeat rule goes as an appointment into the Outlook calendar of the account under Settings → Mail (Microsoft Graph); addresses under "Assigned to" are invited. Changed items are updated; unticked, closed and deleted ones are removed. Needs the Microsoft sign-in with calendar access.</small></div>
         <div class="grid2">
           <div class="field"><label for="jName" data-de="Name">Name</label><input id="jName" maxlength="100" autocomplete="off"></div>
           <div class="field job-report"><label for="jTo" data-de="Empfänger (Komma-getrennt)">Recipients (comma separated)</label><input id="jTo" maxlength="2000" autocomplete="off" placeholder="name@example.com, …"></div>
@@ -2924,18 +2924,17 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
     let txt = "", bad = false;
     const when = (t) => (t ? stamp(t) : "");
     if (srvMode && (on || (c && c.status === "sent"))) {
-      const sched = readSched(), assigned = splitMails($("fAssign").value).length;
+      const sched = readSched(), to = c && c.to && c.to.length ? L(", attendees: ", ", Teilnehmer: ") + c.to.join(", ") : "";
       if (on && !sched.err && !sched.due && !sched.rep) { txt = L("For an Outlook appointment the item needs a date or a repeat rule.", "Für einen Outlook-Termin braucht der Eintrag ein Datum oder eine Wiederholung."); bad = true; }
-      else if (on && !assigned) { txt = L("For an Outlook appointment enter at least one address under Assigned to.", "Für einen Outlook-Termin bitte mindestens eine Adresse unter „Zugewiesen an“ eintragen."); bad = true; }
-      else if (on && c && c.status === "waiting" && c.message === "own_address") { txt = L("Your own address (the sender of the mails) cannot be invited: Outlook drops the organizer from an invitation. Add other addresses, or the appointment needs a direct calendar connection.", "Die eigene Adresse (Absender der Mails) kann nicht eingeladen werden: Outlook nimmt den Organisator aus der Einladung heraus. Andere Adressen eintragen – für den eigenen Kalender braucht es eine direkte Kalender-Anbindung."); bad = true; }
       else if (c && c.status === "error") { txt = L("Outlook appointment failed: ", "Outlook-Termin fehlgeschlagen: ") + c.message + L(" – tried again at the next run.", " – wird beim nächsten Lauf erneut versucht."); bad = true; }
-      else if (c && c.status === "sent") txt = (on ? L("Outlook appointment sent ", "Outlook-Termin gesendet am ") + when(c.at) + L(" to ", " an ") + c.to.join(", ") + L(". Changes go out with the next run of the Outlook job.", ". Änderungen gehen mit dem nächsten Lauf des Outlook-Jobs raus.")
-        : L("Untick saved: the Outlook job cancels the appointment at its next run.", "Haken entfernt: Der Outlook-Job sagt den Termin beim nächsten Lauf ab."));
-      else if (c && c.status === "cancelled" && !on) txt = L("Outlook appointment cancelled ", "Outlook-Termin abgesagt am ") + when(c.at) + ".";
-      else if (on) txt = L("Sent as an Outlook appointment at the next run of the Outlook job (Settings → Jobs).", "Wird beim nächsten Lauf des Outlook-Jobs als Termin gesendet (Einstellungen → Jobs).");
+      else if (c && c.status === "sent") txt = (on ? L("In the Outlook calendar since ", "Im Outlook-Kalender seit ") + when(c.at) + to + L(". Changes follow with the next run of the Outlook job.", ". Änderungen folgen mit dem nächsten Lauf des Outlook-Jobs.")
+        : L("Untick saved: the Outlook job removes the appointment at its next run.", "Haken entfernt: Der Outlook-Job entfernt den Termin beim nächsten Lauf."));
+      else if (c && c.status === "cancelled" && !on) txt = L("Outlook appointment removed ", "Outlook-Termin entfernt am ") + when(c.at) + ".";
+      else if (on) txt = L("Goes into the Outlook calendar at the next run of the Outlook job (Settings → Jobs); addresses under Assigned to are invited.", "Kommt beim nächsten Lauf des Outlook-Jobs in den Outlook-Kalender (Einstellungen → Jobs); Adressen unter „Zugewiesen an“ werden eingeladen.");
     }
     box.textContent = txt; box.hidden = !txt; box.classList.toggle("bad", bad);
   }
+
   ["fOutlook", "fAssign", "fDueKind", "fDue"].forEach((id) => $(id).addEventListener("change", () => calState(items.find((i) => i.id === editingId))));
   $("histBtn").addEventListener("click", () => {
     histOpen = !histOpen;
@@ -3666,7 +3665,9 @@ return items.filter(i => i.overdue && i.prioRank <= 2)
     $("mRedirect").textContent = m.redirectUri || "";
     $("mOauthState").replaceChildren(o.connected
       ? el("span", "chip ok", L("Connected as ", "Verbunden als ") + (o.account || "?"))
-      : el("span", "chip attn", L("Not connected", "Nicht verbunden")));
+      : el("span", "chip attn", L("Not connected", "Nicht verbunden")),
+      ...(o.connected ? [" ", o.calendar ? el("span", "chip ok", L("Calendar: yes", "Kalender: ja"))
+        : el("span", "chip attn", L("Calendar: no access – add Calendars.ReadWrite in the app registration, then connect again", "Kalender: kein Zugriff – Calendars.ReadWrite in der App-Registrierung hinzufügen, dann neu verbinden"))] : []));
     $("mConnect").textContent = o.connected ? L("Connect again", "Neu verbinden") : L("Connect with Microsoft", "Mit Microsoft verbinden");
     showMailAuth();
     $("mPass").placeholder = m.hasPassword ? L("saved – leave empty to keep it", "gespeichert – leer lassen zum Behalten") : L("none", "keins");

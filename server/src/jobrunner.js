@@ -74,13 +74,13 @@ export async function runJob(job, trigger, log) {
   let status = "ok", message = "", count = null;
   try {
     if (job.action === "outlook_sync") {
-      // Outlook appointments for the items with the Outlook box ticked; each goes to its own "Assigned to" addresses
+      // Outlook appointments for the items with the Outlook box ticked, in the connected calendar (Microsoft Graph)
       const en = job.lang === "en", c = await syncCalendar({ lang: job.lang });
       count = c.sent + c.updated + c.cancelled;
       status = c.errors.length ? "error" : count ? "ok" : "empty";
       message = (en
-        ? `${c.sent} sent, ${c.updated} updated, ${c.cancelled} cancelled, ${c.unchanged} unchanged` + (c.skipped ? `, ${c.skipped} waiting (no date, no address, only the own address or closed)` : "")
-        : `${c.sent} gesendet, ${c.updated} aktualisiert, ${c.cancelled} abgesagt, ${c.unchanged} unverändert` + (c.skipped ? `, ${c.skipped} wartend (ohne Datum, ohne Adresse, nur eigene Adresse oder abgeschlossen)` : ""))
+        ? `${c.sent} sent, ${c.updated} updated, ${c.cancelled} cancelled, ${c.unchanged} unchanged` + (c.skipped ? `, ${c.skipped} waiting (no date or closed)` : "")
+        : `${c.sent} gesendet, ${c.updated} aktualisiert, ${c.cancelled} abgesagt, ${c.unchanged} unverändert` + (c.skipped ? `, ${c.skipped} wartend (ohne Datum oder abgeschlossen)` : ""))
         + (c.errors.length ? (en ? ". Errors: " : ". Fehler: ") + c.errors.slice(0, 5).join(" · ") : "");
       message = message.slice(0, 500);
       notify("items");   // the item window shows each appointment's state

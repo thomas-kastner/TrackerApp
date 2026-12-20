@@ -1,15 +1,16 @@
-// Outlook appointments: items with the Outlook box ticked are sent as calendar invitations (iCalendar)
-// to the addresses under "Assigned to". Only the Outlook sync job does this (Settings → Jobs), never a save.
+// Outlook appointments: items with the Outlook box ticked become appointments in the Outlook calendar of the account
+// connected under Settings → Mail (Microsoft Graph). Addresses under "Assigned to" are invited as attendees; Outlook
+// sends their invitations, updates and cancellations itself. Only the Outlook sync job does this, never a save.
 //
-// Each item keeps one UID, so a changed item updates the appointment in Outlook instead of adding a second one.
-// The state of the last send is kept in calendar_sync: what was sent (snapshot), to whom, and the SEQUENCE number.
+// calendar_sync keeps per item the Graph event id, what was written last (snapshot, hash) and the attendees.
+// Appointments sent by the first version as mail invitations (iCalendar, no event id) get a mail cancellation once.
 import crypto from "node:crypto";
 import { config } from "./config.js";
 import { q, pool } from "./db.js";
 import { itemOut } from "./api.js";
 import { loadStatuses } from "./statuses.js";
 import { nextDue, parseYmd, DATE_RE } from "./schedule.js";
-import { transport } from "./mail.js";
+import { transport, graphToken } from "./mail.js";
 
 const TZID = "Europe/Berlin";
 const DURATION_MIN = 30;   // appointments with a time last 30 minutes; without a time they are all-day
@@ -132,71 +133,141 @@ async function send(mail, snap, method, seq, to, lang) {
   await mail.send({ to: to.join(", "), subject: subject.slice(0, 200), text, ...(body ? { html: body.html } : {}), icalEvent: { method, filename: cancel ? "cancel.ics" : "invite.ics", content: ics } });
 }
 
+// ---------- Microsoft Graph ----------
+const WIN_TZ = "W. Europe Standard Time";   // Europe/Berlin in the Windows names Graph uses
+const GRAPH = "https://graph.microsoft.com/v1.0";
+const DAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+const INDEX = ["", "first", "second", "third", "fourth", "last"];
+const ymd = (d) => `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`;
+const isoLocal = (d) => `${ymd(d)}T${p2(d.getHours())}:${p2(d.getMinutes())}:00`;
+
+// The repeat rule as a Graph recurrence. Day 31 / last day → dayOfMonth 31 (Outlook then uses the last day of shorter months).
+export function graphRecurrence(r, start) {
+  const pattern = { interval: r.i || 1 };
+  if (r.f === "day") pattern.type = "daily";
+  else if (r.f === "week") Object.assign(pattern, { type: "weekly", daysOfWeek: (r.days && r.days.length ? r.days : [start.getDay()]).map((d) => DAYS[d]), firstDayOfWeek: "monday" });
+  else {
+    const year = r.f === "year";
+    if (r.by === "nth") Object.assign(pattern, { type: year ? "relativeYearly" : "relativeMonthly", daysOfWeek: [DAYS[r.dow]], index: INDEX[r.nth] });
+    else Object.assign(pattern, { type: year ? "absoluteYearly" : "absoluteMonthly", dayOfMonth: r.d === -1 ? 31 : r.d });
+    if (year) pattern.month = r.m + 1;
+  }
+  const range = r.until ? { type: "endDate", startDate: ymd(start), endDate: r.until } : { type: "noEnd", startDate: ymd(start) };
+  return { pattern, range: { ...range, recurrenceTimeZone: WIN_TZ } };
+}
+
+// The Graph event of an item. attendees: the addresses under "Assigned to" without the own account.
+export function graphEvent(snap, attendees, lang) {
+  const start = firstStart(snap);
+  if (!start) throw new Error("no date");
+  if (start.allDay) start.at = new Date(start.at.getFullYear(), start.at.getMonth(), start.at.getDate());   // all-day: midnight to midnight
+  const end = start.allDay ? new Date(start.at.getFullYear(), start.at.getMonth(), start.at.getDate() + 1) : new Date(start.at.getTime() + DURATION_MIN * 60e3);
+  return {
+    subject: String(snap.title || "").slice(0, 255),
+    body: { contentType: "html", content: bodyOf(snap, lang !== "en").html },
+    start: { dateTime: isoLocal(start.at), timeZone: WIN_TZ },
+    end: { dateTime: isoLocal(end), timeZone: WIN_TZ },
+    isAllDay: start.allDay,
+    recurrence: snap.rep ? graphRecurrence(snap.rep, start.at) : null,
+    sensitivity: snap.private ? "private" : "normal",
+    showAs: start.allDay ? "free" : "busy",
+    isReminderOn: !start.allDay,
+    reminderMinutesBeforeStart: 15,
+    attendees: attendees.map((a) => ({ emailAddress: { address: a }, type: "required" })),
+  };
+}
+
+// A small Graph client for the events of the connected account (tests pass their own)
+export function graphClient() {
+  async function call(method, path, body) {
+    const r = await fetch(GRAPH + path, {
+      method, headers: { Authorization: "Bearer " + (await graphToken()), ...(body ? { "Content-Type": "application/json" } : {}) },
+      body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(30000),
+    });
+    if (r.status === 204) return null;
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) { const e = new Error(`Microsoft Graph ${r.status}: ${(data.error && (data.error.message || data.error.code)) || r.statusText}`.slice(0, 300)); e.status = r.status; throw e; }
+    return data;
+  }
+  return {
+    create: (ev) => call("POST", "/me/events", ev),
+    update: (id, ev) => call("PATCH", "/me/events/" + encodeURIComponent(id), ev),
+    remove: (id) => call("DELETE", "/me/events/" + encodeURIComponent(id)),
+  };
+}
+
 // One run of the Outlook sync job. Returns counts for the job's run record.
-//  - ticked, with a date or repeat rule, with addresses and not closed: sent, or sent again when something changed
-//  - sent before but no longer so (box unticked, closed, deleted, no date or no addresses): cancelled
-//  - addresses removed from an item: those get a cancellation
-// `only` (a list of item ids) limits a run to these items: for tests, so real items stay untouched
-export async function syncCalendar({ lang = "de", mail: given, only } = {}) {
-  const mail = given || (await transport());
-  if (!mail) throw new Error(lang === "en" ? "No mail server is set up (Settings → Mail)" : "Kein Mailserver eingerichtet (Einstellungen → Mail)");
+//  - ticked, with a date or repeat rule and not closed: an appointment in the own calendar, updated when the item changed
+//  - written before but no longer so (box unticked, closed, deleted, date removed): the appointment is deleted
+//    (Outlook sends the attendees a cancellation)
+// graph / mail: for tests. `only` (a list of item ids) limits a run to these items, so real items stay untouched.
+export async function syncCalendar({ lang = "de", graph, mail: givenMail, only } = {}) {
+  const g = graph || graphClient();
   const { list } = await loadStatuses(pool);
-  const closed = new Set(list.filter((s) => s.closed).map((s) => s.id));
+  const closed = new Set(list.filter((x) => x.closed).map((x) => x.id));
   const items = new Map((await q("select * from items")).rows.map((r) => [r.id, itemOut(r)]));
   const state = new Map((await q("select * from calendar_sync")).rows.map((r) => [r.item_id, r]));
   const c = { sent: 0, updated: 0, cancelled: 0, unchanged: 0, skipped: 0, errors: [] };
-  // Outlook.com / Exchange turn an invitation into a meeting and drop the organizer (the sending account) from it:
-  // an invitation only to the own address has no recipient left and is refused (550 InvalidRecipientsException)
-  const own = String(addrOf(mail.from) || "").toLowerCase();
-  let stop = "";
   const ids = new Set([...[...items.values()].filter((i) => i.outlook).map((i) => i.id), ...state.keys()].filter((id) => !only || only.includes(id)));
+  // the own account is the organizer: it is not invited to its own appointment
+  let own = "";
+  try { const m = givenMail || (await transport()); own = String(addrOf(m && m.from) || "").toLowerCase(); } catch (_) {}
+  let mailT = givenMail || null, stop = "";
+  // appointments of the first version (mail invitations): cancel them by mail once, before the calendar takes over
+  const legacyCancel = async (row, snap) => {
+    const rcpt = (row.recipients || []).filter((a) => a.toLowerCase() !== own);
+    if (!rcpt.length) return;
+    mailT = mailT || (await transport());
+    if (!mailT) return;
+    await send(mailT, row.snapshot || snap, "CANCEL", row.seq + 1, rcpt, lang);
+  };
+  const save = (id, f) => q(`insert into calendar_sync (item_id, seq, hash, recipients, snapshot, status, message, sent_at, event_id) values ($1, $2, $3, $4, $5, $6, $7, now(), $8)
+    on conflict (item_id) do update set seq = excluded.seq, hash = excluded.hash, recipients = excluded.recipients, snapshot = excluded.snapshot,
+      status = excluded.status, message = excluded.message, sent_at = now(), event_id = excluded.event_id`,
+    [id, f.seq, f.hash, f.to, f.snap ? JSON.stringify(f.snap) : null, f.status, f.message || "", f.eventId || null]);
 
   for (const id of ids) {
+    if (stop) { if (c.errors.length < 6) c.errors.push((items.get(id) ? items.get(id).num : id) + ": " + stop); continue; }
     const it = items.get(id), row = state.get(id);
-    const live = row && row.recipients && row.recipients.length && row.status !== "cancelled";
-    const all = it ? recipientsOf(it.assigned) : [];
-    const to = all.filter((a) => a.toLowerCase() !== own);
+    const to = it ? recipientsOf(it.assigned).filter((a) => a !== own) : [];
     const snap = it ? snapshot(it) : null;
-    const wanted = !!(it && it.outlook && !closed.has(it.status) && to.length && firstStart(snap));
-    if (stop) { c.errors.length < 6 && c.errors.push((it ? it.num : id) + ": " + stop); continue; }
+    const wanted = !!(it && it.outlook && !closed.has(it.status) && firstStart(snap));
+    const legacy = row && !row.event_id && row.seq >= 0 && row.status === "sent" && (row.recipients || []).length;
     try {
       if (wanted) {
         const h = hashOf(snap, to);
-        if (live && row.hash === h) { c.unchanged++; continue; }
-        const seq = row ? row.seq + 1 : 0;
-        await send(mail, snap, "REQUEST", seq, to, lang);
-        const gone = live ? row.recipients.filter((a) => !to.includes(a) && a.toLowerCase() !== own) : [];
-        if (gone.length) await send(mail, snap, "CANCEL", seq, gone, lang);
-        await q(`insert into calendar_sync (item_id, seq, hash, recipients, snapshot, status, message, sent_at) values ($1, $2, $3, $4, $5, 'sent', '', now())
-                 on conflict (item_id) do update set seq = excluded.seq, hash = excluded.hash, recipients = excluded.recipients, snapshot = excluded.snapshot,
-                   status = 'sent', message = '', sent_at = now()`, [id, seq, h, to, JSON.stringify(snap)]);
-        live ? c.updated++ : c.sent++;
-      } else if (live) {
-        const old = row.snapshot || snap, seq = row.seq + 1, rcpt = row.recipients.filter((a) => a.toLowerCase() !== own);
-        if (rcpt.length) await send(mail, { ...old, title: (snap && snap.title) || old.title }, "CANCEL", seq, rcpt, lang);
-        if (it) await q("update calendar_sync set seq = $2, hash = null, status = 'cancelled', message = '', sent_at = now() where item_id = $1", [id, seq]);
+        if (row && row.event_id && row.hash === h) { c.unchanged++; continue; }
+        const ev = graphEvent(snap, to, lang);
+        let eventId = row && row.event_id, isNew = !eventId;
+        if (legacy) await legacyCancel(row, snap);
+        if (eventId) {
+          try { await g.update(eventId, ev); }
+          catch (e) { if (e.status !== 404) throw e; eventId = null; isNew = true; }   // deleted in Outlook: write it again
+        }
+        if (!eventId) eventId = (await g.create(ev)).id;
+        await save(id, { seq: row ? row.seq + 1 : 0, hash: h, to, snap, status: "sent", eventId });
+        isNew && !(row && row.status === "sent") ? c.sent++ : c.updated++;
+      } else if (row && (row.event_id || legacy)) {
+        if (row.event_id) { try { await g.remove(row.event_id); } catch (e) { if (e.status !== 404) throw e; } }
+        else await legacyCancel(row, snap);
+        if (it) await save(id, { seq: row.seq + 1, hash: null, to: [], snap: row.snapshot, status: "cancelled", eventId: null });
         else await q("delete from calendar_sync where item_id = $1", [id]);
         c.cancelled++;
-      } else {
-        if (row && !it) await q("delete from calendar_sync where item_id = $1", [id]);
-        else if (it && it.outlook) {
-          // ticked, but not ready yet: no date, no address or closed
-          const why = closed.has(it.status) ? "closed" : !to.length ? (all.length ? "own_address" : "no_recipients") : "no_date";
-          await q(`insert into calendar_sync (item_id, seq, recipients, status, message) values ($1, -1, '{}', 'waiting', $2)
-                   on conflict (item_id) do update set status = 'waiting', message = $2`, [id, why]);
-          c.skipped++;
-        }
-        // unticked and never sent (or already cancelled): forget a "waiting" or failed first try; a cancelled one
-        // stays, so a new invitation later gets a higher SEQUENCE than the cancellation
-        else if (row && row.seq < 0) await q("delete from calendar_sync where item_id = $1", [id]);
-      }
+      } else if (row && !it) await q("delete from calendar_sync where item_id = $1", [id]);
+      else if (it && it.outlook) {
+        // ticked, but not ready: no date or closed
+        await q(`insert into calendar_sync (item_id, seq, recipients, status, message) values ($1, -1, '{}', 'waiting', $2)
+                 on conflict (item_id) do update set status = 'waiting', message = $2`, [id, closed.has(it.status) ? "closed" : "no_date"]);
+        c.skipped++;
+      } else if (row && row.status !== "cancelled") await q("delete from calendar_sync where item_id = $1", [id]);
     } catch (e) {
       const msg = String((e && e.message) || e).slice(0, 300);
       c.errors.push((it ? it.num : id) + ": " + msg);
       await q(`insert into calendar_sync (item_id, seq, recipients, status, message) values ($1, -1, '{}', 'error', $2)
                on conflict (item_id) do update set status = 'error', message = $2`, [id, msg]);
-      // refused for good (5xx, e.g. the account is throttled): stop this run instead of making it worse
-      if (+(e && e.responseCode) >= 500) stop = lang === "en" ? "not tried, run stopped after a refused mail" : "nicht versucht, Lauf nach abgewiesener Mail beendet";
+      // no access (sign-in, permission), throttled or a refused mail: stop this run instead of repeating it per item
+      if ([401, 403, 429].includes(e.status) || e.code === "graph_not_connected" || e.code === "oauth_expired" || e.code === "oauth_failed" || +(e && e.responseCode) >= 500)
+        stop = lang === "en" ? "not tried, run stopped after the error above" : "nicht versucht, Lauf nach obigem Fehler beendet";
     }
   }
   return c;
