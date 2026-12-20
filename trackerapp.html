@@ -3296,7 +3296,7 @@ Danach optional:  sortiere nach überfällig, fällig absteigend, prio   max 50
 Englisch geht auch: overdue and prio >= high sort by due`;
   const JS_HELP = `// JavaScript (Admins). Gets items and today ("YYYY-MM-DD"), returns the items to keep.
 // Item fields: id num title notes status statusName closed private prio prioRank company category
-//              assigned ("a@x.de; b@y.de") due dueTime repeating checklist overdue created updated attachments
+//              assigned ("a@x.de; b@y.de") due dueTime repeating checklist outlook overdue created updated attachments
 return items.filter(i => i.overdue && i.prioRank <= 2)
             .sort((a, b) => a.due.localeCompare(b.due));`;
 
