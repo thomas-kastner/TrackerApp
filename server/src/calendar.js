@@ -81,7 +81,7 @@ export function buildIcs(snap, { method, seq, organizer, attendees, lang }) {
   if (!start) throw new Error("no date");
   const de = lang !== "en";
   const link = `${config.publicUrl}/trackerapp?item=${snap.num}`;
-  const desc = (de ? `TrackerApp-Eintrag ${snap.num}` : `TrackerApp item ${snap.num}`) + `\n${link}`;
+  const body = bodyOf(snap, de), desc = body.text;
   const L = ["BEGIN:VCALENDAR", "PRODID:-//TrackerApp//Outlook sync//DE", "VERSION:2.0", "CALSCALE:GREGORIAN", `METHOD:${method}`, ...(start.allDay ? [] : VTIMEZONE), "BEGIN:VEVENT",
     `UID:trackerapp-${snap.id}@${host}`, `SEQUENCE:${seq}`, `DTSTAMP:${utc(new Date())}`];
   if (start.allDay) {
@@ -91,7 +91,7 @@ export function buildIcs(snap, { method, seq, organizer, attendees, lang }) {
     L.push(`DTSTART;TZID=${TZID}:${local(start.at)}`, `DTEND;TZID=${TZID}:${local(new Date(start.at.getTime() + DURATION_MIN * 60e3))}`);
   }
   if (snap.rep) L.push(`RRULE:${rrule(snap.rep, start.allDay)}`);
-  L.push(`SUMMARY:${esc(snap.title)}`, `DESCRIPTION:${esc(desc)}`, `URL:${link}`, `CLASS:${snap.private ? "PRIVATE" : "PUBLIC"}`,
+  L.push(`SUMMARY:${esc(snap.title)}`, `DESCRIPTION:${esc(desc)}`, ...(method === "CANCEL" ? [] : [`X-ALT-DESC;FMTTYPE=text/html:${esc(body.html)}`]), `URL:${link}`, `CLASS:${snap.private ? "PRIVATE" : "PUBLIC"}`,
     `ORGANIZER:mailto:${organizer}`, ...attendees.map((a) => `ATTENDEE;ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:${a}`),
     `STATUS:${method === "CANCEL" ? "CANCELLED" : "CONFIRMED"}`, "TRANSP:OPAQUE");
   if (method !== "CANCEL" && !start.allDay) L.push("BEGIN:VALARM", "ACTION:DISPLAY", `DESCRIPTION:${esc(snap.title)}`, "TRIGGER:-PT15M", "END:VALARM");
@@ -101,7 +101,23 @@ export function buildIcs(snap, { method, seq, organizer, attendees, lang }) {
 
 // ---------- sync ----------
 const recipientsOf = (assigned) => [...new Set(String(assigned || "").split(/[;,\s]+/).map((x) => x.trim().toLowerCase()).filter(Boolean))].sort();
-const snapshot = (it) => ({ id: it.id, num: it.num, title: it.title, due: it.due || "", dueTime: it.dueTime || "", rep: it.rep || null, private: !!it.private, created: it.createdAt });
+// The notes go into the appointment body. Pictures are left out: they need a TrackerApp sign-in to load.
+const notesHtmlOf = (h) => String(h || "").replace(/<img\b[^>]*>/gi, "").slice(0, 60000);
+const snapshot = (it) => ({ id: it.id, num: it.num, title: it.title, due: it.due || "", dueTime: it.dueTime || "", rep: it.rep || null, private: !!it.private,
+  notes: String(it.notes || "").slice(0, 8000), notesHtml: notesHtmlOf(it.notesHtml), created: it.createdAt });
+const htmlEsc = (t) => String(t).replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[ch]);
+// The body of the appointment: the item's notes (formatted), then the item number with its link
+function bodyOf(snap, de) {
+  const link = `${config.publicUrl}/trackerapp?item=${snap.num}`;
+  const ref = (de ? `TrackerApp-Eintrag ${snap.num}` : `TrackerApp item ${snap.num}`);
+  const notes = String(snap.notes || "").trim();
+  const text = (notes ? notes + "\n\n" : "") + ref + "\n" + link;
+  const inner = snap.notesHtml && snap.notesHtml.replace(/<[^>]*>|&nbsp;|\s/g, "") ? snap.notesHtml : notes ? htmlEsc(notes).replace(/\n/g, "<br>") : "";
+  const html = `<!DOCTYPE html><html><head><meta charset="utf-8"></head><body style="font-family:Calibri,Arial,sans-serif;font-size:11pt">`
+    + (inner ? `<div>${inner}</div><hr style="border:0;border-top:1px solid #ccc;margin:12px 0">` : "")
+    + `<div style="color:#555">${htmlEsc(ref)}: <a href="${htmlEsc(link)}">${htmlEsc(link)}</a></div></body></html>`;
+  return { text, html };
+}
 const hashOf = (snap, to) => crypto.createHash("sha256").update(JSON.stringify({ ...snap, created: undefined, to })).digest("hex");
 
 async function send(mail, snap, method, seq, to, lang) {
@@ -110,17 +126,18 @@ async function send(mail, snap, method, seq, to, lang) {
   const ics = buildIcs(snap, { method, seq, organizer, attendees: to, lang });
   const cancel = method === "CANCEL";
   const subject = (cancel ? (de ? "Abgesagt: " : "Cancelled: ") : "") + snap.title;
-  const text = cancel
-    ? (de ? `Der Termin zu TrackerApp-Eintrag ${snap.num} wurde abgesagt.` : `The appointment for TrackerApp item ${snap.num} was cancelled.`)
-    : (de ? `Termin zu TrackerApp-Eintrag ${snap.num}:\n${config.publicUrl}/trackerapp?item=${snap.num}` : `Appointment for TrackerApp item ${snap.num}:\n${config.publicUrl}/trackerapp?item=${snap.num}`);
-  await mail.send({ to: to.join(", "), subject: subject.slice(0, 200), text, icalEvent: { method, filename: cancel ? "cancel.ics" : "invite.ics", content: ics } });
+  // Outlook / Exchange take the mail body as the body of the appointment: the notes, then the link
+  const body = cancel ? null : bodyOf(snap, de);
+  const text = cancel ? (de ? `Der Termin zu TrackerApp-Eintrag ${snap.num} wurde abgesagt.` : `The appointment for TrackerApp item ${snap.num} was cancelled.`) : body.text;
+  await mail.send({ to: to.join(", "), subject: subject.slice(0, 200), text, ...(body ? { html: body.html } : {}), icalEvent: { method, filename: cancel ? "cancel.ics" : "invite.ics", content: ics } });
 }
 
 // One run of the Outlook sync job. Returns counts for the job's run record.
 //  - ticked, with a date or repeat rule, with addresses and not closed: sent, or sent again when something changed
 //  - sent before but no longer so (box unticked, closed, deleted, no date or no addresses): cancelled
 //  - addresses removed from an item: those get a cancellation
-export async function syncCalendar({ lang = "de", mail: given } = {}) {
+// `only` (a list of item ids) limits a run to these items: for tests, so real items stay untouched
+export async function syncCalendar({ lang = "de", mail: given, only } = {}) {
   const mail = given || (await transport());
   if (!mail) throw new Error(lang === "en" ? "No mail server is set up (Settings → Mail)" : "Kein Mailserver eingerichtet (Einstellungen → Mail)");
   const { list } = await loadStatuses(pool);
@@ -132,7 +149,7 @@ export async function syncCalendar({ lang = "de", mail: given } = {}) {
   // an invitation only to the own address has no recipient left and is refused (550 InvalidRecipientsException)
   const own = String(addrOf(mail.from) || "").toLowerCase();
   let stop = "";
-  const ids = new Set([...[...items.values()].filter((i) => i.outlook).map((i) => i.id), ...state.keys()]);
+  const ids = new Set([...[...items.values()].filter((i) => i.outlook).map((i) => i.id), ...state.keys()].filter((id) => !only || only.includes(id)));
 
   for (const id of ids) {
     const it = items.get(id), row = state.get(id);
