@@ -381,6 +381,9 @@ dialog.wide { width: min(640px, calc(100vw - 32px)); }
 .assign-line { display: flex; gap: 12px; align-items: center; }
 .assign-line input:not([type]) { flex: 1 1 auto; min-width: 0; }
 .assign-line .check { flex: none; white-space: nowrap; }
+/* the Outlook box sits in the label row, right above Private */
+.assign-head { display: flex; align-items: flex-end; gap: 12px; }
+.assign-head .check { margin-left: auto; flex: none; white-space: nowrap; }
 #jCols button { cursor: grab; }
 #jCols button.dragging { opacity: 0.4; cursor: grabbing; }
 #jCols button[aria-pressed="false"] { opacity: 0.7; }
@@ -674,7 +677,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
       </div>
       <p class="hint" id="schedHint"></p>
     </div>
-    <div class="field"><label for="fAssign" data-de="Zugewiesen an">Assigned to</label>
+    <div class="field"><div class="assign-head"><label for="fAssign" data-de="Zugewiesen an">Assigned to</label><label class="check"><input type="checkbox" id="fOutlook"> <span>Outlook</span></label></div>
       <div class="assign-line">
         <input id="fAssign" maxlength="2000" autocomplete="off" spellcheck="false" placeholder="name@example.com; other@example.com" aria-describedby="fAssignHint">
         <label class="check" title="Appointments for this item are sent as private" data-de-title="Termine zu diesem Eintrag werden als privat gesendet"><input type="checkbox" id="fPrivate"> <span data-de="Privat">Private</span></label>
@@ -970,12 +973,12 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
   const PRIO_RANK = { asap: -1, vhigh: 0, high: 1, med: 2, low: 3 };
   const PRIO = { asap: "ASAP", vhigh: "Very high", high: "High", med: "Medium", low: "Low" };
   const COMPANIES = ["ICARO", "Private", "scdsoft", "smarterSec", "Spinifex"];
-  const FIELD = { title: "Item subject", status: "Status", prio: "Priority", company: "Company", assigned: "Assigned to", private: "Private", category: "Category", due: "Due", notes: "Notes", attachments: "Attachments" };
+  const FIELD = { title: "Item subject", status: "Status", prio: "Priority", company: "Company", assigned: "Assigned to", private: "Private", outlook: "Outlook", category: "Category", due: "Due", notes: "Notes", attachments: "Attachments" };
   const LOG_PAGE = 50;
   // Label sets that switch with the language (keys stay the same)
   const LABELS = {
     prio: { asap: ["ASAP", "ASAP"], vhigh: ["Very high", "Sehr hoch"], high: ["High", "Hoch"], med: ["Medium", "Mittel"], low: ["Low", "Niedrig"] },
-    field: { title: ["Item subject", "Betreff"], status: ["Status", "Status"], prio: ["Priority", "Priorität"], company: ["Company", "Firma"], assigned: ["Assigned to", "Zugewiesen an"], private: ["Private", "Privat"], category: ["Category", "Kategorie"], due: ["Due", "Fälligkeit"], notes: ["Notes", "Notizen"], attachments: ["Attachments", "Anhänge"] },
+    field: { title: ["Item subject", "Betreff"], status: ["Status", "Status"], prio: ["Priority", "Priorität"], company: ["Company", "Firma"], assigned: ["Assigned to", "Zugewiesen an"], private: ["Private", "Privat"], outlook: ["Outlook", "Outlook"], category: ["Category", "Kategorie"], due: ["Due", "Fälligkeit"], notes: ["Notes", "Notizen"], attachments: ["Attachments", "Anhänge"] },
     role: { admin: ["Admin", "Admin"], member: ["Member", "Mitglied"], readonly: ["Read-only", "Nur lesen"] },
     test: { admin: ["Test Admin", "Test-Admin"], member: ["Test Member", "Test-Mitglied"], readonly: ["Test Read-only", "Test-Nur-lesen"] },
   };
@@ -1268,6 +1271,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
     company: s(d.company, 60),
     assigned: splitMails(d.assigned).filter((a) => MAIL_RE.test(a)).slice(0, 20).join("; "),
     private: d.private === true,
+    outlook: d.outlook === true,
     due: /^\d{4}-\d{2}-\d{2}$/.test(d.due || "") ? d.due : "",
     dueTime: /^\d{2}:\d{2}$/.test(d.dueTime || "") ? d.dueTime : "",
     rep: d.checklist === true ? null : cleanRep(d.rep),
@@ -2280,6 +2284,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
     $("fTitle").value = it ? it.title : "";
     $("fAssign").value = it ? it.assigned || "" : "";
     $("fPrivate").checked = !!(it && it.private);
+    $("fOutlook").checked = !!(it && it.outlook);
     const fs = $("fStatus");
     fs.replaceChildren(...statusDefs.map((x) => new Option(STATUS[x.id], x.id)));
     if (it && !stDef(it.status)) fs.append(new Option(stLabel(it.status), it.status));   // a status that was removed meanwhile
@@ -2531,14 +2536,14 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
     }
     const sched = readSched();
     if (sched.err) { $("fErr").textContent = sched.err; $("fErr").hidden = false; return; }
-    const next = { title, status: $("fStatus").value, prio: $("fPrio").value, company: $("fCompany").value, assigned: assignList.join("; "), private: $("fPrivate").checked, category: $("fCat").value.trim(), due: sched.due, dueTime: sched.dueTime, rep: sched.rep, checklist: !!sched.checklist,
+    const next = { title, status: $("fStatus").value, prio: $("fPrio").value, company: $("fCompany").value, assigned: assignList.join("; "), private: $("fPrivate").checked, outlook: $("fOutlook").checked, category: $("fCat").value.trim(), due: sched.due, dueTime: sched.dueTime, rep: sched.rep, checklist: !!sched.checklist,
       notes: text, notesHtml: text || /<(img|table)/i.test(html) ? html : "", attachments: atts };
     const id = editingId || "i" + now.toString(36) + Math.random().toString(36).slice(2, 7);
     // Compare as text; attachments by their names
-    const cmpNext = { ...next, attachments: attNames(atts), due: dueText(next), private: next.private ? "✓" : "" };
+    const cmpNext = { ...next, attachments: attNames(atts), due: dueText(next), private: next.private ? "✓" : "", outlook: next.outlook ? "✓" : "" };
     let changes;
     if (prev) {
-      changes = diff({ ...prev, attachments: attNames(prev.attachments), due: dueText(prev), private: prev.private ? "✓" : "" }, cmpNext);
+      changes = diff({ ...prev, attachments: attNames(prev.attachments), due: dueText(prev), private: prev.private ? "✓" : "", outlook: prev.outlook ? "✓" : "" }, cmpNext);
       if (!changes.some((c) => c.field === "notes") && notesHtmlOf(prev) !== next.notesHtml)
         changes.push({ field: "notes", from: prev.notes, to: text + L(" (formatting or images changed)", " (Formatierung oder Bilder geändert)") });
     } else changes = Object.keys(FIELD).filter((k) => cmpNext[k] && k !== "notes").map((k) => ({ field: k, from: "", to: cmpNext[k] }));
@@ -3260,7 +3265,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
   const apiMsg = (e) => (e && e.message) || (e && e.code) || L("Something went wrong", "Etwas ist schiefgegangen");
   const QUERY_HELP_EN = `Conditions, combined with and / or / not and brackets:
   overdue                     items past their due date
-  open   closed   repeating   private   checklist
+  open   closed   repeating   private   checklist   outlook
   prio >= high                asap, very high, high, medium, low
   status = doing              or status in (open, doing)
   category = "Server"         company ~ acme  (~ = contains)
@@ -3271,7 +3276,7 @@ Then optionally:  sort by overdue, due desc, prio   limit 50
 German works too: überfällig und prio >= hoch sortiere nach fällig`;
   const QUERY_HELP_DE = `Bedingungen, verknüpft mit und / oder / nicht und Klammern:
   überfällig                  Einträge nach ihrem Fälligkeitstermin
-  offen   abgeschlossen   wiederkehrend   privat   checkliste
+  offen   abgeschlossen   wiederkehrend   privat   checkliste   outlook
   prio >= hoch                asap, sehr hoch, hoch, mittel, niedrig
   status = doing              oder status in (open, doing)
   kategorie = "Server"        firma ~ acme  (~ = enthält)
