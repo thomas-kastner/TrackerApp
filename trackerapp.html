@@ -3308,6 +3308,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
   const QUERY_HELP_EN = `Conditions, combined with and / or / not and brackets:
   overdue                     items past their due date
   open   closed   repeating   private   checklist   outlook
+  outlook = yes               the same as outlook;  outlook = no  = not outlook
   prio >= high                asap, very high, high, medium, low
   status = doing              or status in (open, doing)
   category = "Server"         company ~ acme  (~ = contains)
@@ -3319,6 +3320,7 @@ German works too: überfällig und prio >= hoch sortiere nach fällig`;
   const QUERY_HELP_DE = `Bedingungen, verknüpft mit und / oder / nicht und Klammern:
   überfällig                  Einträge nach ihrem Fälligkeitstermin
   offen   abgeschlossen   wiederkehrend   privat   checkliste   outlook
+  outlook = ja                dasselbe wie outlook;  outlook = nein  = nicht outlook
   prio >= hoch                asap, sehr hoch, hoch, mittel, niedrig
   status = doing              oder status in (open, doing)
   kategorie = "Server"        firma ~ acme  (~ = enthält)

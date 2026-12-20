@@ -6,7 +6,8 @@
 //   status in (open, backlog) and category = "Research" and due <= today+7
 //   not closed and (company = smarterSec or title ~ "SAP") sort by due, prio desc limit 20
 // Fields:  num title notes status prio company category assigned due created updated attachments
-// Flags:   overdue open closed repeating private checklist outlook (also as sort keys: flagged items first)
+// Flags:   overdue open closed repeating private checklist outlook (also as sort keys: flagged items first;
+//          also written as flag = ja / nein, yes / no, true / false, 1 / 0)
 // Compare: = != < <= > >= ~ (contains) !~ (does not contain) in (a, b)   Values: "text", 12, 2026-12-24, today, today+3, none
 import { getQuickJS, shouldInterruptAfterDeadline } from "quickjs-emscripten";
 import { q, pool } from "./db.js";
@@ -94,7 +95,7 @@ export function parseQuery(src) {
     if (!t) throw qerr("The condition is incomplete");
     if (isOp("(")) { next(); const e = orExpr(); if (!isOp(")")) throw qerr(`Missing ")"${where()}`); next(); return e; }
     if (t.t === "word") {
-      const w = t.v.toLowerCase();
+      const w = t.v.toLowerCase(), t0 = t;
       if (FIELDS[w]) {
         next(); const field = FIELDS[w];
         if (isKw("in")) {
@@ -111,7 +112,17 @@ export function parseQuery(src) {
         if (field === "prio" && peek() && peek().t === "word" && PRIO_ALIAS[(v + " " + peek().v).toLowerCase()]) v = v + " " + next().v;
         return { k: "cmp", field, op: o.v, v };
       }
-      if (FLAGS[w]) { next(); return { k: "flag", f: FLAGS[w] }; }
+      if (FLAGS[w]) {
+        next(); const flag = { k: "flag", f: FLAGS[w] };
+        // also as a comparison: outlook = ja / yes / true / 1, privat != nein …
+        if (isOp("=") || isOp("!=")) {
+          const o = next().v, t = next(), b = t ? String(t.v).toLowerCase() : "";
+          const yes = ["ja", "yes", "true", "wahr", "1", "x", "✓"].includes(b), no = ["nein", "no", "false", "falsch", "0"].includes(b) || (t && t.t === "kw" && t.v === "none");
+          if (!yes && !no) throw qerr(`${t0.v} is a box: write ${t0.v}, not ${t0.v}, or ${t0.v} = ja / nein (yes / no)`);
+          return yes === (o === "=") ? flag : { k: "not", e: flag };
+        }
+        return flag;
+      }
       throw qerr(`Unknown field "${t.v}". Fields: num title notes status prio company category assigned due created updated attachments; flags: overdue open closed repeating private checklist outlook`);
     }
     throw qerr(`Unexpected "${t.v}"${where()}`);
