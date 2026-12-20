@@ -7,8 +7,36 @@ import { itemsWorkbook, itemsHtml, HTML_ROWS } from "./report.js";
 import { transport } from "./mail.js";
 import { syncCalendar } from "./calendar.js";
 
+// A job schedule: a repeat rule with a time (daily, weekdays, weekly, monthly), or an interval:
+// {f: "interval", m: minutes, from: "HH:MM", to: "HH:MM"} = every m minutes, optionally only between from and to
+export const INTERVALS = [5, 10, 15, 30, 60, 120, 180, 240, 360, 720];
+const HM = /^([01]\d|2[0-3]):[0-5]\d$/;
+export function cleanSchedule(s) {
+  if (s && s.f === "interval") {
+    const m = INTERVALS.includes(+s.m) ? +s.m : null;
+    if (!m) return null;
+    const from = HM.test(s.from || "") ? s.from : "", to = HM.test(s.to || "") ? s.to : "";
+    return from && to && from < to ? { f: "interval", m, from, to } : { f: "interval", m, from: "", to: "" };
+  }
+  const rep = cleanRep(s);
+  return rep && rep.t ? rep : null;
+}
+const mins = (hm) => { const [h, m] = hm.split(":").map(Number); return h * 60 + m; };
+function nextInterval(s, from) {
+  const start = s.from ? mins(s.from) : 0, end = s.to ? mins(s.to) : 24 * 60 - 1;
+  for (let d = 0; d < 3; d++) {
+    const day = new Date(from.getFullYear(), from.getMonth(), from.getDate() + d);
+    const base = new Date(day.getTime() + start * 60e3), last = new Date(day.getTime() + end * 60e3);
+    const k = Math.max(0, Math.ceil((from - base) / (s.m * 60e3)));
+    const at = new Date(base.getTime() + k * s.m * 60e3);
+    if (at <= last) return at;
+  }
+  return null;
+}
+
 // Next run after `from` (default: a minute from now, so a run never repeats itself)
 export function nextRun(schedule, from) {
+  if (schedule && schedule.f === "interval") { const s = cleanSchedule(schedule); return s ? nextInterval(s, from || new Date(Date.now() + 60e3)) : null; }
   const rep = cleanRep(schedule);
   if (!rep || !rep.t) return null;
   return nextDue({ rep }, from || new Date(Date.now() + 60e3));

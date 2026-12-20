@@ -3,7 +3,7 @@ import { q, notify } from "./db.js";
 import { cleanRep } from "./schedule.js";
 import { mailView, saveMail, transport, EMAIL_RE, oauthStartUrl, oauthCallback } from "./mail.js";
 import { selectItems } from "./query.js";
-import { nextRun, runJob } from "./jobrunner.js";
+import { nextRun, runJob, cleanSchedule } from "./jobrunner.js";
 import { cleanColumns, DEFAULT_COLUMNS } from "./report.js";
 
 const err = (statusCode, code, message) => Object.assign(new Error(message || code), { statusCode, code });
@@ -78,8 +78,8 @@ export async function jobsRoutes(app, { requireRole }) {
     if (cur && !mayEdit(req, cur)) throw err(403, "forbidden", "Only the job's owner or an Admin can change it");
     const name = text(b.name, 100);
     if (!name) throw err(400, "name_required", "Enter a job name");
-    const schedule = cleanRep(b.schedule);
-    if (!schedule || !schedule.t) throw err(400, "bad_schedule", "Choose when the job runs, with a time");
+    const schedule = cleanSchedule(b.schedule);
+    if (!schedule) throw err(400, "bad_schedule", "Choose when the job runs, with a time");
     const action = b.action === "outlook_sync" ? "outlook_sync" : "mail_report";
     const sync = action === "outlook_sync";   // Outlook appointments: the items with the Outlook box, each to its own addresses
     const filterKind = b.filterKind === "js" && !sync ? "js" : "query";

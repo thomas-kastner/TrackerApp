@@ -848,10 +848,16 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
             <select id="jFreq" aria-label="Repeat" data-de-aria="Wiederholung">
               <option value="day" data-de="Täglich">Daily</option><option value="workdays" data-de="Werktags (Mo–Fr)">Weekdays (Mon–Fri)</option>
               <option value="week" data-de="Wöchentlich an">Weekly on</option><option value="month" data-de="Monatlich am Tag">Monthly on day</option>
+              <option value="interval" data-de="Regelmäßig alle …">Repeatedly every …</option>
             </select>
+            <span id="jEveryWrap" class="job-every" hidden><select id="jEvery" aria-label="Interval" data-de-aria="Abstand">
+              <option value="5" data-de="5 Minuten">5 minutes</option><option value="10" data-de="10 Minuten">10 minutes</option><option value="15" data-de="15 Minuten">15 minutes</option><option value="30" data-de="30 Minuten">30 minutes</option>
+              <option value="60" data-de="1 Stunde">1 hour</option><option value="120" data-de="2 Stunden">2 hours</option><option value="180" data-de="3 Stunden">3 hours</option><option value="240" data-de="4 Stunden">4 hours</option><option value="360" data-de="6 Stunden">6 hours</option><option value="720" data-de="12 Stunden">12 hours</option>
+            </select>
+            <label class="check"><input type="checkbox" id="jWin"> <span data-de="nur von">only from</span></label><input id="jWinFrom" type="time" value="07:00" aria-label="From" data-de-aria="Von"><label for="jWinTo" data-de="bis">to</label><input id="jWinTo" type="time" value="20:00"></span>
             <div class="cat-chips" id="jDays" role="group" aria-label="Weekdays" data-de-aria="Wochentage" hidden></div>
             <span id="jDomWrap" hidden><select id="jDom" aria-label="Day of month" data-de-aria="Tag im Monat"></select></span>
-            <label for="jTime" data-de="um">at</label><input id="jTime" type="time" value="06:00">
+            <span id="jAtWrap" class="job-every"><label for="jTime" data-de="um">at</label><input id="jTime" type="time" value="06:00"></span>
           </div>
         </div>
         <div class="grid2">
@@ -3359,6 +3365,7 @@ return items.filter(i => i.overdue && i.prioRank <= 2)
   const DOW_SHORT = () => (lang === "de" ? ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"] : ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]);
   function schedKind(s) {
     if (!s) return { kind: "day", days: [1], d: 1, t: "06:00" };
+    if (s.f === "interval") return { kind: "interval", days: [1], d: 1, t: "", m: s.m, from: s.from, to: s.to };
     if (s.f === "week") {
       const days = s.days || [];
       return { kind: days.join() === "1,2,3,4,5" ? "workdays" : "week", days, d: 1, t: s.t };
@@ -3366,8 +3373,10 @@ return items.filter(i => i.overdue && i.prioRank <= 2)
     if (s.f === "month") return { kind: "month", days: [1], d: s.d || 1, t: s.t };
     return { kind: "day", days: [1], d: 1, t: s.t };
   }
+  const everyText = (m) => (m < 60 ? L(`every ${m} minutes`, `alle ${m} Minuten`) : m === 60 ? L("every hour", "stündlich") : L(`every ${m / 60} hours`, `alle ${m / 60} Stunden`));
   function schedText(s) {
     const k = schedKind(s), at = " " + L("at", "um") + " " + (s && s.t);
+    if (k.kind === "interval") { const e = everyText(k.m); return e.charAt(0).toUpperCase() + e.slice(1) + (k.from ? L(`, ${k.from}–${k.to}`, `, ${k.from}–${k.to} Uhr`) : ""); }
     if (k.kind === "workdays") return L("Mon–Fri", "Mo–Fr") + at;
     if (k.kind === "week") return k.days.map((d) => DOW_SHORT()[d]).join(", ") + at;
     if (k.kind === "month") return (k.d === -1 ? L("Last day of each month", "Letzter Tag im Monat") : L("Monthly on day ", "Monatlich am ") + k.d + (lang === "de" ? "." : "")) + at;
@@ -3560,6 +3569,8 @@ return items.filter(i => i.overdue && i.prioRank <= 2)
   function showJobSched() {
     const k = $("jFreq").value;
     $("jDays").hidden = k !== "week"; $("jDomWrap").hidden = k !== "month";
+    $("jEveryWrap").hidden = k !== "interval"; $("jAtWrap").hidden = k === "interval";
+    $("jWinFrom").disabled = $("jWinTo").disabled = !$("jWin").checked;
   }
   // the Outlook job has no recipients, filter or columns: each item goes to its own addresses
   function showJobAction() {
@@ -3579,6 +3590,8 @@ return items.filter(i => i.overdue && i.prioRank <= 2)
     fillJobDays(s.days);
     $("jDom").value = String(s.d);
     $("jTime").value = (j && j.schedule.t) || "06:00";
+    $("jEvery").value = String(s.m || 15);
+    $("jWin").checked = !!s.from; $("jWinFrom").value = s.from || "07:00"; $("jWinTo").value = s.to || "20:00";
     $("jTo").value = j ? j.recipients.join(", ") : "";
     $("jSubject").value = j ? j.subject : "";
     $("jLang").value = j ? j.lang : lang;
@@ -3595,6 +3608,7 @@ return items.filter(i => i.overdue && i.prioRank <= 2)
   function jobHelp() { $("jHelp").textContent = $("jKind").value === "js" ? JS_HELP : L(QUERY_HELP_EN, QUERY_HELP_DE); }
   function jobSchedule() {
     const k = $("jFreq").value, t = $("jTime").value;
+    if (k === "interval") return { f: "interval", m: +$("jEvery").value, from: $("jWin").checked ? $("jWinFrom").value : "", to: $("jWin").checked ? $("jWinTo").value : "" };
     if (k === "workdays") return { f: "week", i: 1, days: [1, 2, 3, 4, 5], t };
     if (k === "week") return { f: "week", i: 1, days: [...$("jDays").querySelectorAll('[aria-pressed="true"]')].map((x) => +x.dataset.dow), t };
     if (k === "month") return { f: "month", i: 1, by: "day", d: +$("jDom").value, t };
@@ -3602,7 +3616,9 @@ return items.filter(i => i.overdue && i.prioRank <= 2)
   }
   async function saveJob() {
     const err = (m) => { $("jErr").textContent = m; $("jErr").hidden = false; };
-    if (!$("jTime").value) return err(L("Enter the time the job runs", "Geben Sie die Uhrzeit ein"));
+    const iv = $("jFreq").value === "interval";
+    if (!iv && !$("jTime").value) return err(L("Enter the time the job runs", "Geben Sie die Uhrzeit ein"));
+    if (iv && $("jWin").checked && !($("jWinFrom").value && $("jWinTo").value && $("jWinFrom").value < $("jWinTo").value)) return err(L("The time window needs a start before its end", "Das Zeitfenster braucht einen Beginn vor dem Ende"));
     const sched = jobSchedule();
     if (sched.f === "week" && !sched.days.length) return err(L("Pick at least one weekday", "Wählen Sie mindestens einen Wochentag"));
     const sync = $("jAction").value === "outlook_sync";
@@ -3735,6 +3751,7 @@ return items.filter(i => i.overdue && i.prioRank <= 2)
   $("jSave").addEventListener("click", saveJob);
   $("jPreview").addEventListener("click", previewJob);
   $("jFreq").addEventListener("input", showJobSched);
+  $("jWin").addEventListener("change", showJobSched);
   $("jAction").addEventListener("change", () => {
     showJobAction();
     if ($("jAction").value === "outlook_sync" && $("jName").value === L("Overdue items", "Überfällige Einträge")) $("jName").value = L("Outlook appointments", "Outlook-Termine");
