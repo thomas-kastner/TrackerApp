@@ -128,29 +128,35 @@ export async function syncCalendar({ lang = "de", mail: given } = {}) {
   const items = new Map((await q("select * from items")).rows.map((r) => [r.id, itemOut(r)]));
   const state = new Map((await q("select * from calendar_sync")).rows.map((r) => [r.item_id, r]));
   const c = { sent: 0, updated: 0, cancelled: 0, unchanged: 0, skipped: 0, errors: [] };
+  // Outlook.com / Exchange turn an invitation into a meeting and drop the organizer (the sending account) from it:
+  // an invitation only to the own address has no recipient left and is refused (550 InvalidRecipientsException)
+  const own = String(addrOf(mail.from) || "").toLowerCase();
+  let stop = "";
   const ids = new Set([...[...items.values()].filter((i) => i.outlook).map((i) => i.id), ...state.keys()]);
 
   for (const id of ids) {
     const it = items.get(id), row = state.get(id);
     const live = row && row.recipients && row.recipients.length && row.status !== "cancelled";
-    const to = it ? recipientsOf(it.assigned) : [];
+    const all = it ? recipientsOf(it.assigned) : [];
+    const to = all.filter((a) => a.toLowerCase() !== own);
     const snap = it ? snapshot(it) : null;
     const wanted = !!(it && it.outlook && !closed.has(it.status) && to.length && firstStart(snap));
+    if (stop) { c.errors.length < 6 && c.errors.push((it ? it.num : id) + ": " + stop); continue; }
     try {
       if (wanted) {
         const h = hashOf(snap, to);
         if (live && row.hash === h) { c.unchanged++; continue; }
         const seq = row ? row.seq + 1 : 0;
         await send(mail, snap, "REQUEST", seq, to, lang);
-        const gone = live ? row.recipients.filter((a) => !to.includes(a)) : [];
+        const gone = live ? row.recipients.filter((a) => !to.includes(a) && a.toLowerCase() !== own) : [];
         if (gone.length) await send(mail, snap, "CANCEL", seq, gone, lang);
         await q(`insert into calendar_sync (item_id, seq, hash, recipients, snapshot, status, message, sent_at) values ($1, $2, $3, $4, $5, 'sent', '', now())
                  on conflict (item_id) do update set seq = excluded.seq, hash = excluded.hash, recipients = excluded.recipients, snapshot = excluded.snapshot,
                    status = 'sent', message = '', sent_at = now()`, [id, seq, h, to, JSON.stringify(snap)]);
         live ? c.updated++ : c.sent++;
       } else if (live) {
-        const old = row.snapshot || snap, seq = row.seq + 1;
-        await send(mail, { ...old, title: (snap && snap.title) || old.title }, "CANCEL", seq, row.recipients, lang);
+        const old = row.snapshot || snap, seq = row.seq + 1, rcpt = row.recipients.filter((a) => a.toLowerCase() !== own);
+        if (rcpt.length) await send(mail, { ...old, title: (snap && snap.title) || old.title }, "CANCEL", seq, rcpt, lang);
         if (it) await q("update calendar_sync set seq = $2, hash = null, status = 'cancelled', message = '', sent_at = now() where item_id = $1", [id, seq]);
         else await q("delete from calendar_sync where item_id = $1", [id]);
         c.cancelled++;
@@ -158,7 +164,7 @@ export async function syncCalendar({ lang = "de", mail: given } = {}) {
         if (row && !it) await q("delete from calendar_sync where item_id = $1", [id]);
         else if (it && it.outlook) {
           // ticked, but not ready yet: no date, no address or closed
-          const why = closed.has(it.status) ? "closed" : !to.length ? "no_recipients" : "no_date";
+          const why = closed.has(it.status) ? "closed" : !to.length ? (all.length ? "own_address" : "no_recipients") : "no_date";
           await q(`insert into calendar_sync (item_id, seq, recipients, status, message) values ($1, -1, '{}', 'waiting', $2)
                    on conflict (item_id) do update set status = 'waiting', message = $2`, [id, why]);
           c.skipped++;
@@ -172,6 +178,8 @@ export async function syncCalendar({ lang = "de", mail: given } = {}) {
       c.errors.push((it ? it.num : id) + ": " + msg);
       await q(`insert into calendar_sync (item_id, seq, recipients, status, message) values ($1, -1, '{}', 'error', $2)
                on conflict (item_id) do update set status = 'error', message = $2`, [id, msg]);
+      // refused for good (5xx, e.g. the account is throttled): stop this run instead of making it worse
+      if (+(e && e.responseCode) >= 500) stop = lang === "en" ? "not tried, run stopped after a refused mail" : "nicht versucht, Lauf nach abgewiesener Mail beendet";
     }
   }
   return c;
