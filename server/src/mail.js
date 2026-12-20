@@ -187,6 +187,11 @@ let graphCache = null;
 export async function graphToken() {
   const s = await stored();
   if (!s || s.auth !== "oauth2" || !s.oauth || !s.oauth.refresh) throw err(409, "graph_not_connected", "Outlook-Termine brauchen die Anmeldung mit Microsoft (Einstellungen → Mail → OAuth2, Mit Microsoft verbinden) / Outlook appointments need the Microsoft sign-in (Settings → Mail)");
+  // the sign-in from before the calendar version (or one without consent) carries no calendar permission
+  if (!s.oauth.calendar) {
+    const when = s.oauth.connectedAt ? new Date(s.oauth.connectedAt).toLocaleDateString("de-DE", { timeZone: "Europe/Berlin" }) : "?";
+    throw err(409, "graph_not_connected", `Kein Kalender-Zugriff: Die Microsoft-Anmeldung stammt vom ${when}, vor der Kalender-Umstellung. In der App-Registrierung Calendars.ReadWrite (Microsoft Graph, delegiert) hinzufügen, dann Einstellungen → Mail → „Neu verbinden“ / no calendar access: add Calendars.ReadWrite, then Settings → Mail → Connect again`);
+  }
   const key = s.oauth.clientId + s.oauth.refresh;
   if (graphCache && graphCache.key === key && graphCache.until > Date.now()) return graphCache.token;
   let tok;
