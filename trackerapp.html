@@ -1427,6 +1427,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
       : k === "company" ? i.company || null
       : k === "category" ? i.category || null
       : k === "assigned" ? i.assigned || null
+      : k === "outlook" ? (i.outlook ? 1 : null)
       : k === "private" ? (i.private ? 1 : null)
       : k === "due" ? nd.get(i.id)
       : k === "created" ? i.createdAt || null
@@ -1447,7 +1448,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
 
     const tb = $("rows");
     if (!list.length) {
-      const td = el("td", "empty"); td.colSpan = 10;
+      const td = el("td", "empty"); td.colSpan = 11;
       td.append(el("strong", null, items.length ? L("No items match", "Keine passenden Einträge") : L("No items yet", "Noch keine Einträge")),
         el("span", null, items.length ? L("Change the status, category or search.", "Ändern Sie Status, Kategorie oder Suche.") : canWrite ? L("Add the first task or follow-up with New on an overview card.", "Legen Sie die erste Aufgabe mit „Neu“ auf einer Übersichtskachel an.") : L("Nothing has been added yet.", "Es wurde noch nichts angelegt.")));
       const tr = el("tr"); tr.append(td); tb.replaceChildren(tr); return;
@@ -1481,6 +1482,11 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
       pcb.type = "checkbox"; pcb.checked = !!it.private; pcb.disabled = !canWrite; pcb.dataset.privateId = it.id;
       pcb.setAttribute("aria-label", L("Private: ", "Privat: ") + it.title);
       prv.append(pcb);
+      // Outlook: the same kind of checkbox, in the column before Private
+      const olk = el("td", "hide-sm privcell"), ocb = el("input");
+      ocb.type = "checkbox"; ocb.checked = !!it.outlook; ocb.disabled = !canWrite; ocb.dataset.outlookId = it.id;
+      ocb.setAttribute("aria-label", "Outlook: " + it.title);
+      olk.append(ocb);
       const late = isLate(it);
       let due;
       if (it.rep) {
@@ -1501,7 +1507,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
         b.type = "button"; b.dataset.delItem = it.id; b.setAttribute("aria-label", (armed ? L("Confirm delete of ", "Löschen bestätigen: ") : L("Delete ", "Löschen: ")) + it.title);
         act.append(b);
       }
-      tr.append(el("td", "num mono", numText(it)), c0, t, pr, comp, cat, asg, prv, due, act);
+      tr.append(el("td", "num mono", numText(it)), c0, t, pr, comp, cat, asg, olk, prv, due, act);
       return tr;
     }));
   }
@@ -1509,12 +1515,12 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
   // ---------- multi-column sort ----------
   // The sort is an ordered list of levels {k: column, d: 1 ascending | -1 descending},
   // stored per card as "due:a,prio:a". The old single presets still load.
-  const SORT_COLS = ["num", "status", "title", "prio", "company", "category", "assigned", "private", "due", "created", "updated"];
+  const SORT_COLS = ["num", "status", "title", "prio", "company", "category", "assigned", "outlook", "private", "due", "created", "updated"];
   const SORT_PRESET = { due: "due:a,prio:a", prio: "prio:a,due:a", new: "created:d", upd: "updated:d", title: "title:a", num: "num:a" };
-  const HEAD_COLS = ["num", "status", "title", "prio", "company", "category", "assigned", "private", "due"];   // the table's columns, in order
+  const HEAD_COLS = ["num", "status", "title", "prio", "company", "category", "assigned", "outlook", "private", "due"];   // the table's columns, in order
   const colName = (k) => ({
     num: L("No.", "Nr."), status: "Status", title: L("Item", "Eintrag"), prio: L("Priority", "Priorität"),
-    company: L("Company", "Firma"), category: L("Category", "Kategorie"), assigned: L("Assigned to", "Zugewiesen an"), private: L("Private", "Privat"), due: L("Due", "Fällig"),
+    company: L("Company", "Firma"), category: L("Category", "Kategorie"), assigned: L("Assigned to", "Zugewiesen an"), outlook: "Outlook", private: L("Private", "Privat"), due: L("Due", "Fällig"),
     created: L("Created", "Angelegt"), updated: L("Changed", "Geändert"),
   })[k];
   const firstDir = (k) => (k === "created" || k === "updated" ? -1 : 1);   // dates of change: newest first
@@ -1559,7 +1565,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
 
     const tr = el("tr");
     HEAD_COLS.forEach((k) => {
-      const th = el("th", k === "company" || k === "category" || k === "assigned" || k === "private" ? "hide-sm" : null);
+      const th = el("th", k === "company" || k === "category" || k === "assigned" || k === "outlook" || k === "private" ? "hide-sm" : null);
       const n = sortLv.findIndex((x) => x.k === k), lv = sortLv[n];
       const b = el("button", "thsort" + (lv ? " on" : "")); b.type = "button"; b.dataset.sortCol = k;
       b.append(document.createTextNode(colName(k)));
@@ -2573,13 +2579,14 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
     } catch (err) { toast(errText(err)); btn.disabled = false; }
   }
 
-  async function setPrivate(id, on, box) {
-    const it = items.find((i) => i.id === id); if (!it || !canWrite || !!it.private === on) return;
+  // a checkbox in the list (Private, Outlook): save the one field and log it
+  async function setFlag(field, id, on, box) {
+    const it = items.find((i) => i.id === id); if (!it || !canWrite || !!it[field] === on) return;
     box.disabled = true;
     try {
       const { id: _, ...rest } = it;
-      await store.saveItem(id, { ...rest, private: on, updatedAt: Date.now(), updatedBy: me || "" });
-      await writeLog("updated", it, [{ field: "private", from: it.private ? "✓" : "", to: on ? "✓" : "" }]);
+      await store.saveItem(id, { ...rest, [field]: on, updatedAt: Date.now(), updatedBy: me || "" });
+      await writeLog("updated", it, [{ field, from: it[field] ? "✓" : "", to: on ? "✓" : "" }]);
     } catch (err) { toast(errText(err)); box.checked = !on; box.disabled = false; }
   }
 
@@ -2912,7 +2919,9 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
     const s = e.target.closest("[data-status-id]");
     if (s) setStatus(s.dataset.statusId, s.value, s);
     const pv = e.target.closest("[data-private-id]");
-    if (pv) setPrivate(pv.dataset.privateId, pv.checked, pv);
+    if (pv) setFlag("private", pv.dataset.privateId, pv.checked, pv);
+    const ol = e.target.closest("[data-outlook-id]");
+    if (ol) setFlag("outlook", ol.dataset.outlookId, ol.checked, ol);
   });
   $("rows").addEventListener("keydown", (e) => {
     if ((e.key === "Enter" || e.key === " ") && e.target.matches("tr.item")) { e.preventDefault(); openEditor(e.target.dataset.id); }
