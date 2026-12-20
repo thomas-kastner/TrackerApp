@@ -8,6 +8,7 @@ import { eventsRoute, closeUser } from "./events.js";
 import { filesRoutes, allowedTypes, forgetFileTypes } from "./files.js";
 import { jobsRoutes } from "./jobsapi.js";
 import { EMAIL_RE } from "./mail.js";
+import { calendarStates } from "./calendar.js";
 import { cleanStatusList, loadStatuses, saveStatuses, firstOpen, STATUS_ID_RE } from "./statuses.js";
 
 const RANK = { readonly: 0, member: 1, admin: 2 };
@@ -125,7 +126,10 @@ export async function apiRoutes(app) {
     const only = String(req.query.only || "");
     const want = (k) => !only || only === k;
     const out = {};
-    if (want("items")) out.items = (await q("select * from items order by num")).rows.map(itemOut);
+    if (want("items")) {
+      const cal = await calendarStates();   // Outlook appointments: the state of the last sync per item
+      out.items = (await q("select * from items order by num")).rows.map((r) => { const it = itemOut(r), c = cal.get(r.id); if (c) it.cal = c; return it; });
+    }
     if (want("log")) out.log = (await q("select * from change_log order by at desc, id desc limit 1000")).rows.map(logOut);
     if (want("config")) {
       out.categories = (await q("select * from categories order by sort, name")).rows.map(catOut);

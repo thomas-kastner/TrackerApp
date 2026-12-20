@@ -80,13 +80,15 @@ export async function jobsRoutes(app, { requireRole }) {
     if (!name) throw err(400, "name_required", "Enter a job name");
     const schedule = cleanRep(b.schedule);
     if (!schedule || !schedule.t) throw err(400, "bad_schedule", "Choose when the job runs, with a time");
-    const filterKind = b.filterKind === "js" ? "js" : "query";
-    const filter = typeof b.filter === "string" ? b.filter.slice(0, filterKind === "js" ? 20000 : 4000) : "";
+    const action = b.action === "outlook_sync" ? "outlook_sync" : "mail_report";
+    const sync = action === "outlook_sync";   // Outlook appointments: the items with the Outlook box, each to its own addresses
+    const filterKind = b.filterKind === "js" && !sync ? "js" : "query";
+    const filter = sync ? "" : typeof b.filter === "string" ? b.filter.slice(0, filterKind === "js" ? 20000 : 4000) : "";
     // JavaScript is for Admins; a member may keep an Admin's script untouched only if they could edit it at all (they can't: not owner)
     if (filterKind === "js" && req.user.role !== "admin") throw err(403, "js_admin_only", "Only Admins can use JavaScript filters");
     const raw = Array.isArray(b.recipients) ? b.recipients : String(b.recipients || "").split(/[\s,;]+/);
-    const recipients = [...new Set(raw.map((x) => String(x).trim().toLowerCase()).filter(Boolean))];
-    if (!recipients.length) throw err(400, "no_recipients", "Enter at least one mail address");
+    const recipients = sync ? [] : [...new Set(raw.map((x) => String(x).trim().toLowerCase()).filter(Boolean))];
+    if (!recipients.length && !sync) throw err(400, "no_recipients", "Enter at least one mail address");
     if (recipients.length > 20) throw err(400, "too_many_recipients", "At most 20 addresses");
     const bad = recipients.find((x) => !EMAIL_RE.test(x));
     if (bad) throw err(400, "bad_recipient", `Not a mail address: ${bad}`);
@@ -96,13 +98,14 @@ export async function jobsRoutes(app, { requireRole }) {
     const lang = b.lang === "en" ? "en" : "de";
     const cols = cleanColumns(b.columns);   // null = the default columns
     const next = enabled ? nextRun(schedule) : null;
-    await q(`insert into jobs (id, name, enabled, owner, schedule, filter_kind, filter, recipients, subject, lang, send_empty, next_run_at, updated_by, columns)
-             values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $4, $13)
+    if (cur && cur.action !== action) throw err(400, "action_fixed", "The kind of a job cannot be changed; create a new job");
+    await q(`insert into jobs (id, name, enabled, owner, schedule, filter_kind, filter, recipients, subject, lang, send_empty, next_run_at, updated_by, columns, action)
+             values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $4, $13, $14)
              on conflict (id) do update set name = excluded.name, enabled = excluded.enabled, schedule = excluded.schedule,
                filter_kind = excluded.filter_kind, filter = excluded.filter, recipients = excluded.recipients, subject = excluded.subject,
                lang = excluded.lang, send_empty = excluded.send_empty, next_run_at = excluded.next_run_at, columns = excluded.columns,
                updated_at = now(), updated_by = $4`,
-      [id, name, enabled, req.user.id, JSON.stringify(schedule), filterKind, filter, recipients, text(b.subject, 200), lang, !!b.sendEmpty, next, cols ? JSON.stringify(cols) : null]);
+      [id, name, enabled, req.user.id, JSON.stringify(schedule), filterKind, filter, recipients, text(b.subject, 200), lang, !!b.sendEmpty, next, cols ? JSON.stringify(cols) : null, action]);
     notify("jobs");
     return { ok: true, id, nextRunAt: ms(next) };
   });

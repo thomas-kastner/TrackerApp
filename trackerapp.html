@@ -384,6 +384,8 @@ dialog.wide { width: min(640px, calc(100vw - 32px)); }
 /* the Outlook box sits in the label row, right above Private */
 .assign-head { display: flex; align-items: flex-end; gap: 12px; }
 .assign-head .check { margin-left: auto; flex: none; white-space: nowrap; }
+.cal-state { color: var(--teal-text); }
+.cal-state.bad { color: var(--bad-fg); }
 #jCols button { cursor: grab; }
 #jCols button.dragging { opacity: 0.4; cursor: grabbing; }
 #jCols button[aria-pressed="false"] { opacity: 0.7; }
@@ -683,6 +685,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
         <label class="check" title="Appointments for this item are sent as private" data-de-title="Termine zu diesem Eintrag werden als privat gesendet"><input type="checkbox" id="fPrivate"> <span data-de="Privat">Private</span></label>
       </div>
       <small class="hint" id="fAssignHint" data-de="Mailadressen, getrennt mit ; (wie in Outlook)">Mail addresses, separated by ; (as in Outlook)</small>
+      <small class="hint cal-state" id="fCalState" hidden></small>
       <div class="cat-chips assign-recent" id="fAssignRecent" role="group" aria-label="Recently used – click to add or remove" data-de-aria="Zuletzt verwendet – klicken zum Hinzufügen oder Entfernen" hidden></div></div>
     <div class="field">
       <span class="lbl" id="fNotesLbl" data-de="Notizen">Notes</span>
@@ -833,9 +836,12 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
       <ol class="cfg-list job-list" id="jobList"></ol>
       <div class="cfg-add"><button class="btn btn-primary btn-sm" id="jobNew" type="button" data-de="Neuer Job">New job</button></div>
       <div class="job-form" id="jobForm" hidden>
+        <div class="field"><label for="jAction" data-de="Art des Jobs">Kind of job</label>
+          <select id="jAction"><option value="mail_report" data-de="Liste per Mail (Excel)">List by mail (Excel)</option><option value="outlook_sync" data-de="Outlook-Termine (Einträge mit Haken „Outlook“)">Outlook appointments (items with the Outlook box)</option></select>
+          <small class="hint job-sync" data-de="Jeder Eintrag mit Haken „Outlook“ und einem Datum oder einer Wiederholung geht als Kalendereinladung an seine Adressen unter „Zugewiesen an“. Geänderte Einträge werden aktualisiert, Einträge ohne Haken, abgeschlossene und gelöschte abgesagt.">Each item with the Outlook box and a date or repeat rule goes as a calendar invitation to its addresses under "Assigned to". Changed items are updated; unticked, closed and deleted ones are cancelled.</small></div>
         <div class="grid2">
           <div class="field"><label for="jName" data-de="Name">Name</label><input id="jName" maxlength="100" autocomplete="off"></div>
-          <div class="field"><label for="jTo" data-de="Empfänger (Komma-getrennt)">Recipients (comma separated)</label><input id="jTo" maxlength="2000" autocomplete="off" placeholder="name@example.com, …"></div>
+          <div class="field job-report"><label for="jTo" data-de="Empfänger (Komma-getrennt)">Recipients (comma separated)</label><input id="jTo" maxlength="2000" autocomplete="off" placeholder="name@example.com, …"></div>
         </div>
         <div class="field"><span class="lbl" data-de="Wann">When</span>
           <div class="job-sched">
@@ -849,24 +855,24 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
           </div>
         </div>
         <div class="grid2">
-          <div class="field"><label for="jSubject" data-de="Betreff (optional)">Subject (optional)</label><input id="jSubject" maxlength="200" placeholder="{name}: {count} items, {overdue} overdue" data-de-ph="{name}: {count} Einträge, {overdue} überfällig"></div>
+          <div class="field job-report"><label for="jSubject" data-de="Betreff (optional)">Subject (optional)</label><input id="jSubject" maxlength="200" placeholder="{name}: {count} items, {overdue} overdue" data-de-ph="{name}: {count} Einträge, {overdue} überfällig"></div>
           <div class="field"><label for="jLang" data-de="Sprache der Mail">Mail language</label><select id="jLang"><option value="de">Deutsch</option><option value="en">English</option></select></div>
         </div>
-        <div class="field"><label for="jFilter" data-de="Auswahl der Einträge">Which items</label>
+        <div class="field job-report"><label for="jFilter" data-de="Auswahl der Einträge">Which items</label>
           <div class="job-sched"><select id="jKind" aria-label="Kind" data-de-aria="Art"><option value="query" data-de="Filtersprache">Filter language</option><option value="js" data-de="JavaScript (nur Admins)">JavaScript (Admins only)</option></select>
           <button class="btn btn-sm" id="jPreview" type="button" data-de="Vorschau">Preview</button></div>
           <textarea id="jFilter" class="mono" rows="4" spellcheck="false"></textarea>
           <details class="qhelp"><summary data-de="Syntax">Syntax</summary><pre id="jHelp"></pre></details>
           <pre class="job-prev" id="jPrev"></pre>
         </div>
-        <div class="field"><span class="lbl" data-de="Spalten in Mail und Excel">Columns in the mail and Excel</span>
+        <div class="field job-report"><span class="lbl" data-de="Spalten in Mail und Excel">Columns in the mail and Excel</span>
           <div class="cat-chips" id="jCols" role="group" aria-label="Columns in the mail and Excel" data-de-aria="Spalten in Mail und Excel"></div>
           <small class="hint"><span data-de="Klicken zum An- oder Abwählen, ziehen zum Verschieben (Tastatur: Alt+← / Alt+→). Die Reihenfolge von links nach rechts gilt für Mail und Excel; „Privat“ steht immer direkt hinter „Zugewiesen an“.">Click to add or remove, drag to move (keyboard: Alt+← / Alt+→). The order from left to right is used in the mail and Excel; "Private" always comes right after "Assigned to".</span>
             <button class="link" id="jColsReset" type="button" data-de="Standard wiederherstellen">Restore default</button></small>
         </div>
         <div class="checks">
           <label class="check"><input type="checkbox" id="jEnabled"> <span data-de="Aktiv">Active</span></label>
-          <label class="check"><input type="checkbox" id="jEmpty"> <span data-de="Auch senden, wenn nichts ausgewählt ist">Send even when nothing is selected</span></label>
+          <label class="check job-report"><input type="checkbox" id="jEmpty"> <span data-de="Auch senden, wenn nichts ausgewählt ist">Send even when nothing is selected</span></label>
         </div>
         <p class="err" id="jErr" hidden></p>
         <div class="cfg-add"><button class="btn btn-primary btn-sm" id="jSave" type="button" data-de="Job speichern">Save job</button><button class="btn btn-sm" id="jCancel" type="button" data-de="Abbrechen">Cancel</button></div>
@@ -1279,6 +1285,8 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
     notes: s(d.notes, 20000),
     notesHtml: typeof d.notesHtml === "string" ? d.notesHtml.slice(0, 200000) : "",
     attachments: Array.isArray(d.attachments) ? d.attachments.slice(0, 30).map(cleanAtt).filter(Boolean) : [],
+    // Outlook appointment: the state of the last run of the Outlook job (server only)
+    cal: d.cal && typeof d.cal === "object" ? { status: s(d.cal.status, 20), message: s(d.cal.message, 300), to: Array.isArray(d.cal.to) ? d.cal.to.slice(0, 20).map((x) => s(x, 200)) : [], at: +d.cal.at || 0 } : null,
     createdAt: +d.createdAt || 0,
     updatedAt: +d.updatedAt || 0,
   });
@@ -2315,6 +2323,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
     $("fTime").value = it ? (r ? r.t : it.dueTime) || "" : "";
     $("fFrom").value = (r && r.from) || todayStr(); $("fUntil").value = (r && r.until) || "";
     updateSched();
+    calState(it);
     const ed = $("fNotes");
     ed.innerHTML = it ? notesHtmlOf(it) : "";
     $("rtTbl").hidden = true;
@@ -2903,6 +2912,24 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
   });
 
   $("cancelBtn").addEventListener("click", () => $("dlg").close());
+  // the line under "Assigned to": what the Outlook job did with this item, or what it still needs
+  function calState(it) {
+    const box = $("fCalState"), c = it && it.cal, on = $("fOutlook").checked;
+    let txt = "", bad = false;
+    const when = (t) => (t ? stamp(t) : "");
+    if (srvMode && (on || (c && c.status === "sent"))) {
+      const sched = readSched(), assigned = splitMails($("fAssign").value).length;
+      if (on && !sched.err && !sched.due && !sched.rep) { txt = L("For an Outlook appointment the item needs a date or a repeat rule.", "Für einen Outlook-Termin braucht der Eintrag ein Datum oder eine Wiederholung."); bad = true; }
+      else if (on && !assigned) { txt = L("For an Outlook appointment enter at least one address under Assigned to.", "Für einen Outlook-Termin bitte mindestens eine Adresse unter „Zugewiesen an“ eintragen."); bad = true; }
+      else if (c && c.status === "error") { txt = L("Outlook appointment failed: ", "Outlook-Termin fehlgeschlagen: ") + c.message + L(" – tried again at the next run.", " – wird beim nächsten Lauf erneut versucht."); bad = true; }
+      else if (c && c.status === "sent") txt = (on ? L("Outlook appointment sent ", "Outlook-Termin gesendet am ") + when(c.at) + L(" to ", " an ") + c.to.join(", ") + L(". Changes go out with the next run of the Outlook job.", ". Änderungen gehen mit dem nächsten Lauf des Outlook-Jobs raus.")
+        : L("Untick saved: the Outlook job cancels the appointment at its next run.", "Haken entfernt: Der Outlook-Job sagt den Termin beim nächsten Lauf ab."));
+      else if (c && c.status === "cancelled" && !on) txt = L("Outlook appointment cancelled ", "Outlook-Termin abgesagt am ") + when(c.at) + ".";
+      else if (on) txt = L("Sent as an Outlook appointment at the next run of the Outlook job (Settings → Jobs).", "Wird beim nächsten Lauf des Outlook-Jobs als Termin gesendet (Einstellungen → Jobs).");
+    }
+    box.textContent = txt; box.hidden = !txt; box.classList.toggle("bad", bad);
+  }
+  ["fOutlook", "fAssign", "fDueKind", "fDue"].forEach((id) => $(id).addEventListener("change", () => calState(items.find((i) => i.id === editingId))));
   $("histBtn").addEventListener("click", () => {
     histOpen = !histOpen;
     if (editingId) renderHistory(editingId);
@@ -3406,8 +3433,9 @@ return items.filter(i => i.overdue && i.prioRank <= 2)
       el("span", "", schedText(j.schedule)),
       el("span", "", L("Next: ", "Nächster Lauf: ") + (j.enabled ? fmtWhen(j.nextRunAt) : "–")),
       (() => { const s = el("span", "", L("Last: ", "Letzter Lauf: ") + fmtWhen(j.lastRunAt) + " "); s.append(runChip(j.lastStatus)); return s; })(),
-      el("span", "", "→ " + j.recipients.join(", ")),
-      el("span", "", (j.filterKind === "js" ? "JavaScript" : L("Filter: ", "Filter: ") + (j.filter || L("all items", "alle Einträge")))),
+      ...(j.action === "outlook_sync"
+        ? [el("span", "", L("Outlook appointments → each item's Assigned to", "Outlook-Termine → jeweils an „Zugewiesen an“")), el("span", "", L("Items with the Outlook box", "Einträge mit Haken „Outlook“"))]
+        : [el("span", "", "→ " + j.recipients.join(", ")), el("span", "", (j.filterKind === "js" ? "JavaScript" : L("Filter: ", "Filter: ") + (j.filter || L("all items", "alle Einträge"))))]),
       el("span", "", L("By ", "Von ") + (names[j.owner] || j.owner || "–")),
     );
     li.append(top, meta);
@@ -3533,9 +3561,18 @@ return items.filter(i => i.overdue && i.prioRank <= 2)
     const k = $("jFreq").value;
     $("jDays").hidden = k !== "week"; $("jDomWrap").hidden = k !== "month";
   }
+  // the Outlook job has no recipients, filter or columns: each item goes to its own addresses
+  function showJobAction() {
+    const sync = $("jAction").value === "outlook_sync";
+    document.querySelectorAll("#jobForm .job-report").forEach((x) => { x.hidden = sync; });
+    document.querySelectorAll("#jobForm .job-sync").forEach((x) => { x.hidden = !sync; });
+  }
   function editJob(j) {
     jobEdit = j ? j.id : "job-" + Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
     const s = schedKind(j && j.schedule);
+    $("jAction").value = j ? j.action || "mail_report" : "mail_report";
+    $("jAction").disabled = !!j;   // the kind of an existing job stays
+    showJobAction();
     $("jName").value = j ? j.name : L("Overdue items", "Überfällige Einträge");
     $("jEnabled").checked = j ? j.enabled : true;
     $("jFreq").value = j ? s.kind : "workdays";
@@ -3568,10 +3605,11 @@ return items.filter(i => i.overdue && i.prioRank <= 2)
     if (!$("jTime").value) return err(L("Enter the time the job runs", "Geben Sie die Uhrzeit ein"));
     const sched = jobSchedule();
     if (sched.f === "week" && !sched.days.length) return err(L("Pick at least one weekday", "Wählen Sie mindestens einen Wochentag"));
+    const sync = $("jAction").value === "outlook_sync";
     const columns = jobColumns();
-    if (!columns.length) return err(L("Pick at least one column", "Wählen Sie mindestens eine Spalte"));
+    if (!columns.length && !sync) return err(L("Pick at least one column", "Wählen Sie mindestens eine Spalte"));
     const body = {
-      name: $("jName").value, enabled: $("jEnabled").checked, schedule: sched, recipients: $("jTo").value,
+      action: $("jAction").value, name: $("jName").value, enabled: $("jEnabled").checked, schedule: sched, recipients: $("jTo").value,
       subject: $("jSubject").value, lang: $("jLang").value, sendEmpty: $("jEmpty").checked, columns,
       filterKind: $("jKind").value, filter: $("jFilter").value,
     };
@@ -3697,6 +3735,10 @@ return items.filter(i => i.overdue && i.prioRank <= 2)
   $("jSave").addEventListener("click", saveJob);
   $("jPreview").addEventListener("click", previewJob);
   $("jFreq").addEventListener("input", showJobSched);
+  $("jAction").addEventListener("change", () => {
+    showJobAction();
+    if ($("jAction").value === "outlook_sync" && $("jName").value === L("Overdue items", "Überfällige Einträge")) $("jName").value = L("Outlook appointments", "Outlook-Termine");
+  });
   $("jKind").addEventListener("input", () => { if ($("jKind").value === "js" && !$("jFilter").value.includes("return")) $("jFilter").value = "return items.filter(i => i.overdue);"; jobHelp(); });
   $("mSave").addEventListener("click", saveMailSettings);
   $("mailForm").addEventListener("input", () => { if (!mailDirty) { mailDirty = true; $("mDirty").hidden = false; } });

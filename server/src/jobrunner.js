@@ -5,6 +5,7 @@ import { cleanRep, nextDue, ymd } from "./schedule.js";
 import { selectItems } from "./query.js";
 import { itemsWorkbook, itemsHtml, HTML_ROWS } from "./report.js";
 import { transport } from "./mail.js";
+import { syncCalendar } from "./calendar.js";
 
 // Next run after `from` (default: a minute from now, so a run never repeats itself)
 export function nextRun(schedule, from) {
@@ -44,6 +45,18 @@ export async function runJob(job, trigger, log) {
   const run = (await q("insert into job_runs (job_id, trigger, recipients) values ($1, $2, $3) returning id", [job.id, trigger, job.recipients])).rows[0];
   let status = "ok", message = "", count = null;
   try {
+    if (job.action === "outlook_sync") {
+      // Outlook appointments for the items with the Outlook box ticked; each goes to its own "Assigned to" addresses
+      const en = job.lang === "en", c = await syncCalendar({ lang: job.lang });
+      count = c.sent + c.updated + c.cancelled;
+      status = c.errors.length ? "error" : count ? "ok" : "empty";
+      message = (en
+        ? `${c.sent} sent, ${c.updated} updated, ${c.cancelled} cancelled, ${c.unchanged} unchanged` + (c.skipped ? `, ${c.skipped} waiting (no date, no address or closed)` : "")
+        : `${c.sent} gesendet, ${c.updated} aktualisiert, ${c.cancelled} abgesagt, ${c.unchanged} unverändert` + (c.skipped ? `, ${c.skipped} wartend (ohne Datum, ohne Adresse oder abgeschlossen)` : ""))
+        + (c.errors.length ? (en ? ". Errors: " : ". Fehler: ") + c.errors.slice(0, 5).join(" · ") : "");
+      message = message.slice(0, 500);
+      notify("items");   // the item window shows each appointment's state
+    } else {
     const items = await selectItems(job.filter_kind, job.filter);
     count = items.length;
     if (!items.length && !job.send_empty) { status = "empty"; message = job.lang === "en" ? "No items, no mail sent" : "Keine Einträge, keine Mail gesendet"; }
@@ -51,13 +64,14 @@ export async function runJob(job, trigger, log) {
       await sendReport(job, items);
       message = (job.lang === "en" ? "Sent to " : "Gesendet an ") + job.recipients.join(", ");
     }
+    }
   } catch (e) {
     status = "error"; message = String(e.message || e).slice(0, 500);
     if (log) log.warn({ job: job.id, err: message }, "job failed");
   }
   await q("update job_runs set finished_at = now(), status = $2, items = $3, message = $4 where id = $1", [run.id, status, count, message]);
   await q("update jobs set last_run_at = now(), last_status = $2, last_message = $3 where id = $1", [job.id, status, message]);
-  if (log && status === "ok") log.info({ job: job.id, items: count }, "job sent");
+  if (log && status === "ok") log.info({ job: job.id, items: count, action: job.action }, "job sent");
   notify("jobs");
   return { id: String(run.id), status, items: count, message };
 }
