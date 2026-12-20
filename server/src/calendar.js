@@ -179,9 +179,9 @@ export function graphEvent(snap, attendees, lang) {
 
 // A small Graph client for the events of the connected account (tests pass their own)
 export function graphClient() {
-  async function call(method, path, body) {
+  async function call(method, path, body, kind) {
     const r = await fetch(GRAPH + path, {
-      method, headers: { Authorization: "Bearer " + (await graphToken()), ...(body ? { "Content-Type": "application/json" } : {}) },
+      method, headers: { Authorization: "Bearer " + (await graphToken(kind)), ...(body ? { "Content-Type": "application/json" } : {}) },
       body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(30000),
     });
     if (r.status === 204) return null;
@@ -193,6 +193,29 @@ export function graphClient() {
     create: (ev) => call("POST", "/me/events", ev),
     update: (id, ev) => call("PATCH", "/me/events/" + encodeURIComponent(id), ev),
     remove: (id) => call("DELETE", "/me/events/" + encodeURIComponent(id)),
+    // Microsoft To Do: the list "TrackerApp" (made when missing) and its tasks
+    taskList: async (name) => {
+      const lists = (await call("GET", "/me/todo/lists?$top=100", null, "tasks")).value || [];
+      const hit = lists.find((l) => l.displayName === name);
+      return hit ? hit.id : (await call("POST", "/me/todo/lists", { displayName: name }, "tasks")).id;
+    },
+    createTask: (list, t) => call("POST", `/me/todo/lists/${encodeURIComponent(list)}/tasks`, t, "tasks"),
+    updateTask: (list, id, t) => call("PATCH", `/me/todo/lists/${encodeURIComponent(list)}/tasks/${encodeURIComponent(id)}`, t, "tasks"),
+    removeTask: (list, id) => call("DELETE", `/me/todo/lists/${encodeURIComponent(list)}/tasks/${encodeURIComponent(id)}`, null, "tasks"),
+  };
+}
+
+// A checklist item as a To Do task: title, notes as text, importance from the priority, done when the item is closed
+const TASK_LIST = "TrackerApp";
+const taskSnap = (it, done) => ({ title: it.title, prio: it.prio, done, notes: String(it.notes || "").slice(0, 8000), num: it.num });
+export function graphTask(t, lang) {
+  const de = lang !== "en", link = `${config.publicUrl}/trackerapp?item=${t.num}`;
+  const notes = String(t.notes || "").trim();
+  return {
+    title: String(t.title || "").slice(0, 255),
+    body: { contentType: "text", content: (notes ? notes + "\n\n" : "") + (de ? `TrackerApp-Eintrag ${t.num}` : `TrackerApp item ${t.num}`) + "\n" + link },
+    importance: ["asap", "vhigh", "high"].includes(t.prio) ? "high" : t.prio === "low" ? "low" : "normal",
+    status: t.done ? "completed" : "notStarted",
   };
 }
 
@@ -221,43 +244,60 @@ export async function syncCalendar({ lang = "de", graph, mail: givenMail, only }
     if (!mailT) return;
     await send(mailT, row.snapshot || snap, "CANCEL", row.seq + 1, rcpt, lang);
   };
-  const save = (id, f) => q(`insert into calendar_sync (item_id, seq, hash, recipients, snapshot, status, message, sent_at, event_id) values ($1, $2, $3, $4, $5, $6, $7, now(), $8)
+  const save = (id, f) => q(`insert into calendar_sync (item_id, seq, hash, recipients, snapshot, status, message, sent_at, event_id, kind) values ($1, $2, $3, $4, $5, $6, $7, now(), $8, $9)
     on conflict (item_id) do update set seq = excluded.seq, hash = excluded.hash, recipients = excluded.recipients, snapshot = excluded.snapshot,
-      status = excluded.status, message = excluded.message, sent_at = now(), event_id = excluded.event_id`,
-    [id, f.seq, f.hash, f.to, f.snap ? JSON.stringify(f.snap) : null, f.status, f.message || "", f.eventId || null]);
+      status = excluded.status, message = excluded.message, sent_at = now(), event_id = excluded.event_id, kind = excluded.kind`,
+    [id, f.seq, f.hash, f.to, f.snap ? JSON.stringify(f.snap) : null, f.status, f.message || "", f.eventId || null, f.kind || "event"]);
+
+  let listId = null;
+  const todoList = async () => (listId = listId || (await g.taskList(TASK_LIST)));
+  const unhandled = (e) => e.status !== 404;   // already gone in Outlook / To Do: fine
+  // remove what a row points at: an appointment, a task, or a mail invitation of the first version
+  const drop = async (row, snap) => {
+    if (row.event_id && row.kind === "task") { try { await g.removeTask(await todoList(), row.event_id); } catch (e) { if (unhandled(e)) throw e; } }
+    else if (row.event_id) { try { await g.remove(row.event_id); } catch (e) { if (unhandled(e)) throw e; } }
+    else await legacyCancel(row, snap);
+  };
 
   for (const id of ids) {
     if (stop) { if (c.errors.length < 6) c.errors.push((items.get(id) ? items.get(id).num : id) + ": " + stop); continue; }
     const it = items.get(id), row = state.get(id);
     const to = it ? recipientsOf(it.assigned).filter((a) => a !== own) : [];
     const snap = it ? snapshot(it) : null;
-    const wanted = !!(it && it.outlook && !closed.has(it.status) && firstStart(snap));
+    const isClosed = !!(it && closed.has(it.status));
+    // checklist items become To Do tasks (closed = completed); items with a date or rule become appointments
+    const kind = it && it.outlook ? (it.checklist ? "task" : !isClosed && firstStart(snap) ? "event" : null) : null;
     const legacy = row && !row.event_id && row.seq >= 0 && row.status === "sent" && (row.recipients || []).length;
+    const live = row && (row.event_id || legacy);
     try {
-      if (wanted) {
-        const h = hashOf(snap, to);
-        if (row && row.event_id && row.hash === h) { c.unchanged++; continue; }
-        const ev = graphEvent(snap, to, lang);
-        let eventId = row && row.event_id, isNew = !eventId;
-        if (legacy) await legacyCancel(row, snap);
-        if (eventId) {
-          try { await g.update(eventId, ev); }
-          catch (e) { if (e.status !== 404) throw e; eventId = null; isNew = true; }   // deleted in Outlook: write it again
+      if (kind) {
+        const tsnap = kind === "task" ? taskSnap(it, isClosed) : null;
+        const h = kind === "task" ? crypto.createHash("sha256").update(JSON.stringify({ task: tsnap })).digest("hex") : hashOf(snap, to);
+        const same = row && row.event_id && (row.kind || "event") === kind;
+        if (same && row.hash === h) { c.unchanged++; continue; }
+        if (live && !same) await drop(row, snap);   // appointment ↔ task, or a mail invitation of the first version
+        let objId = same ? row.event_id : null;
+        if (kind === "task") {
+          const t = graphTask(tsnap, lang), l = await todoList();
+          if (objId) { try { await g.updateTask(l, objId, t); } catch (e) { if (unhandled(e)) throw e; objId = null; } }
+          if (!objId) objId = (await g.createTask(l, t)).id;
+        } else {
+          const ev = graphEvent(snap, to, lang);
+          if (objId) { try { await g.update(objId, ev); } catch (e) { if (unhandled(e)) throw e; objId = null; } }   // deleted in Outlook: write it again
+          if (!objId) objId = (await g.create(ev)).id;
         }
-        if (!eventId) eventId = (await g.create(ev)).id;
-        await save(id, { seq: row ? row.seq + 1 : 0, hash: h, to, snap, status: "sent", eventId });
-        isNew && !(row && row.status === "sent") ? c.sent++ : c.updated++;
-      } else if (row && (row.event_id || legacy)) {
-        if (row.event_id) { try { await g.remove(row.event_id); } catch (e) { if (e.status !== 404) throw e; } }
-        else await legacyCancel(row, snap);
-        if (it) await save(id, { seq: row.seq + 1, hash: null, to: [], snap: row.snapshot, status: "cancelled", eventId: null });
+        await save(id, { seq: row ? row.seq + 1 : 0, hash: h, to: kind === "task" ? [] : to, snap: kind === "task" ? tsnap : snap, status: "sent", eventId: objId, kind });
+        same || (row && row.status === "sent") ? c.updated++ : c.sent++;
+      } else if (live) {
+        await drop(row, snap);
+        if (it) await save(id, { seq: row.seq + 1, hash: null, to: [], snap: row.snapshot, status: "cancelled", eventId: null, kind: row.kind || "event" });
         else await q("delete from calendar_sync where item_id = $1", [id]);
         c.cancelled++;
       } else if (row && !it) await q("delete from calendar_sync where item_id = $1", [id]);
       else if (it && it.outlook) {
         // ticked, but not ready: no date or closed
         await q(`insert into calendar_sync (item_id, seq, recipients, status, message) values ($1, -1, '{}', 'waiting', $2)
-                 on conflict (item_id) do update set status = 'waiting', message = $2`, [id, closed.has(it.status) ? "closed" : "no_date"]);
+                 on conflict (item_id) do update set status = 'waiting', message = $2`, [id, isClosed ? "closed" : "no_date"]);
         c.skipped++;
       } else if (row && row.status !== "cancelled") await q("delete from calendar_sync where item_id = $1", [id]);
     } catch (e) {
@@ -275,6 +315,6 @@ export async function syncCalendar({ lang = "de", graph, mail: givenMail, only }
 
 // What the item window shows about an item's appointment
 export async function calendarStates() {
-  const rows = (await q("select item_id, status, message, recipients, sent_at from calendar_sync")).rows;
-  return new Map(rows.map((r) => [r.item_id, { status: r.status, message: r.message || "", to: r.recipients || [], at: r.sent_at ? new Date(r.sent_at).getTime() : null }]));
+  const rows = (await q("select item_id, status, message, recipients, sent_at, kind from calendar_sync")).rows;
+  return new Map(rows.map((r) => [r.item_id, { status: r.status, message: r.message || "", to: r.recipients || [], at: r.sent_at ? new Date(r.sent_at).getTime() : null, kind: r.kind || "event" }]));
 }

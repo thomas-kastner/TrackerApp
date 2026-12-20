@@ -838,7 +838,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
       <div class="job-form" id="jobForm" hidden>
         <div class="field"><label for="jAction" data-de="Art des Jobs">Kind of job</label>
           <select id="jAction"><option value="mail_report" data-de="Liste per Mail (Excel)">List by mail (Excel)</option><option value="outlook_sync" data-de="Outlook-Termine (Einträge mit Haken „Outlook“)">Outlook appointments (items with the Outlook box)</option></select>
-          <small class="hint job-sync" data-de="Jeder Eintrag mit Haken „Outlook“ und einem Datum oder einer Wiederholung kommt als Termin in den Outlook-Kalender des Kontos unter Einstellungen → Mail (Microsoft Graph); Adressen unter „Zugewiesen an“ werden eingeladen. Geänderte Einträge werden aktualisiert, Einträge ohne Haken, abgeschlossene und gelöschte entfernt. Voraussetzung: Anmeldung mit Microsoft mit Kalender-Zugriff.">Each item with the Outlook box and a date or repeat rule goes as an appointment into the Outlook calendar of the account under Settings → Mail (Microsoft Graph); addresses under "Assigned to" are invited. Changed items are updated; unticked, closed and deleted ones are removed. Needs the Microsoft sign-in with calendar access.</small></div>
+          <small class="hint job-sync" data-de="Jeder Eintrag mit Haken „Outlook“ und einem Datum oder einer Wiederholung kommt als Termin in den Outlook-Kalender des Kontos unter Einstellungen → Mail (Microsoft Graph); Adressen unter „Zugewiesen an“ werden eingeladen. Checklisten werden Aufgaben in Microsoft To Do (Liste „TrackerApp“). Geänderte Einträge werden aktualisiert, Einträge ohne Haken, abgeschlossene und gelöschte entfernt (abgeschlossene Checklisten werden abgehakt). Voraussetzung: Anmeldung mit Microsoft mit Kalender- und To-Do-Zugriff.">Each item with the Outlook box and a date or repeat rule goes as an appointment into the Outlook calendar of the account under Settings → Mail (Microsoft Graph); addresses under "Assigned to" are invited. Checklists become tasks in Microsoft To Do (list "TrackerApp"). Changed items are updated; unticked, closed and deleted ones are removed (closed checklists are ticked off). Needs the Microsoft sign-in with calendar and To Do access.</small></div>
         <div class="grid2">
           <div class="field"><label for="jName" data-de="Name">Name</label><input id="jName" maxlength="100" autocomplete="off"></div>
           <div class="field job-report"><label for="jTo" data-de="Empfänger (Komma-getrennt)">Recipients (comma separated)</label><input id="jTo" maxlength="2000" autocomplete="off" placeholder="name@example.com, …"></div>
@@ -2925,7 +2925,14 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
     const when = (t) => (t ? stamp(t) : "");
     if (srvMode && (on || (c && c.status === "sent"))) {
       const sched = readSched(), to = c && c.to && c.to.length ? L(", attendees: ", ", Teilnehmer: ") + c.to.join(", ") : "";
-      if (on && !sched.err && !sched.due && !sched.rep) { txt = L("For an Outlook appointment the item needs a date or a repeat rule.", "Für einen Outlook-Termin braucht der Eintrag ein Datum oder eine Wiederholung."); bad = true; }
+      const task = !!sched.checklist;
+      if (task) {
+        if (c && c.status === "error") { txt = L("To Do task failed: ", "To-Do-Aufgabe fehlgeschlagen: ") + c.message; bad = true; }
+        else if (on && c && c.status === "sent" && c.kind === "task") txt = L("Task in Microsoft To Do (list TrackerApp) since ", "Aufgabe in Microsoft To Do (Liste TrackerApp) seit ") + when(c.at) + L(". Done items are ticked off there.", ". Abgeschlossene Einträge werden dort abgehakt.");
+        else if (on) txt = L("A checklist goes as a task into Microsoft To Do (list TrackerApp) at the next run of the Outlook job.", "Eine Checkliste kommt beim nächsten Lauf des Outlook-Jobs als Aufgabe in Microsoft To Do (Liste TrackerApp).");
+        else if (c && c.status === "sent") txt = L("Untick saved: the Outlook job removes it at its next run.", "Haken entfernt: Der Outlook-Job entfernt sie beim nächsten Lauf.");
+      }
+      else if (on && !sched.err && !sched.due && !sched.rep) { txt = L("For an Outlook appointment the item needs a date or a repeat rule.", "Für einen Outlook-Termin braucht der Eintrag ein Datum oder eine Wiederholung."); bad = true; }
       else if (c && c.status === "error") { txt = L("Outlook appointment failed: ", "Outlook-Termin fehlgeschlagen: ") + c.message + L(" – tried again at the next run.", " – wird beim nächsten Lauf erneut versucht."); bad = true; }
       else if (c && c.status === "sent") txt = (on ? L("In the Outlook calendar since ", "Im Outlook-Kalender seit ") + when(c.at) + to + L(". Changes follow with the next run of the Outlook job.", ". Änderungen folgen mit dem nächsten Lauf des Outlook-Jobs.")
         : L("Untick saved: the Outlook job removes the appointment at its next run.", "Haken entfernt: Der Outlook-Job entfernt den Termin beim nächsten Lauf."));
@@ -3669,7 +3676,9 @@ return items.filter(i => i.overdue && i.prioRank <= 2)
       ? el("span", "chip ok", L("Connected as ", "Verbunden als ") + (o.account || "?"))
       : el("span", "chip attn", L("Not connected", "Nicht verbunden")),
       ...(o.connected ? [" ", o.calendar ? el("span", "chip ok", L("Calendar: yes", "Kalender: ja"))
-        : el("span", "chip attn", L("Calendar: no access – add Calendars.ReadWrite in the app registration, then connect again", "Kalender: kein Zugriff – Calendars.ReadWrite in der App-Registrierung hinzufügen, dann neu verbinden"))] : []));
+        : el("span", "chip attn", L("Calendar: no access – add Calendars.ReadWrite in the app registration, then connect again", "Kalender: kein Zugriff – Calendars.ReadWrite in der App-Registrierung hinzufügen, dann neu verbinden")),
+        " ", o.tasks ? el("span", "chip ok", L("To Do: yes", "To Do: ja"))
+        : el("span", "chip attn", L("To Do: no access – add Tasks.ReadWrite, then connect again", "To Do: kein Zugriff – Tasks.ReadWrite hinzufügen, dann neu verbinden"))] : []));
     $("mConnect").textContent = o.connected ? L("Connect again", "Neu verbinden") : L("Connect with Microsoft", "Mit Microsoft verbinden");
     showMailAuth();
     $("mPass").placeholder = m.hasPassword ? L("saved – leave empty to keep it", "gespeichert – leer lassen zum Behalten") : L("none", "keins");

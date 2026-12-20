@@ -37,8 +37,10 @@ const GUID_RE = /^[0-9a-fA-F-]{36}$/;
 const MS_SCOPE = "offline_access openid email https://outlook.office.com/SMTP.Send";
 // Outlook appointments are written into the connected account's calendar with Microsoft Graph. The sign-in asks
 // for both; a token is always for one of them (Microsoft refuses scopes of two services in one token request).
+// Checklist items become Microsoft To Do tasks (Tasks.ReadWrite).
 export const GRAPH_SCOPE = "offline_access https://graph.microsoft.com/Calendars.ReadWrite";
-const SIGNIN_SCOPE = MS_SCOPE + " https://graph.microsoft.com/Calendars.ReadWrite";
+export const TASKS_SCOPE = "offline_access https://graph.microsoft.com/Tasks.ReadWrite";
+const SIGNIN_SCOPE = MS_SCOPE + " https://graph.microsoft.com/Calendars.ReadWrite https://graph.microsoft.com/Tasks.ReadWrite";
 const msUrl = (tenant, path) => `https://login.microsoftonline.com/${encodeURIComponent(tenant || "consumers")}/oauth2/v2.0/${path}`;
 
 async function stored() {
@@ -57,7 +59,7 @@ export async function mailView() {
     const o = s.oauth || {};
     return { source: "settings", host: s.host, port: s.port, secure: !!s.secure, user: s.user || "", from: s.from || "", hasPassword: !!s.pass,
       auth: s.auth === "oauth2" ? "oauth2" : "password",
-      oauth: { tenant: o.tenant || "consumers", clientId: o.clientId || "", hasSecret: !!o.secret, connected: !!o.refresh, account: o.account || "", connectedAt: o.connectedAt || null, calendar: !!(o.refresh && o.calendar) },
+      oauth: { tenant: o.tenant || "consumers", clientId: o.clientId || "", hasSecret: !!o.secret, connected: !!o.refresh, account: o.account || "", connectedAt: o.connectedAt || null, calendar: !!(o.refresh && o.calendar), tasks: !!(o.refresh && o.tasks) },
       redirectUri: config.publicUrl + OAUTH_CALLBACK };
   }
   const empty = { auth: "password", oauth: { tenant: "consumers", clientId: "", hasSecret: false, connected: false, account: "", connectedAt: null }, redirectUri: config.publicUrl + OAUTH_CALLBACK };
@@ -91,7 +93,7 @@ export async function saveMail(b, userId) {
     if (!secret) throw err(400, "no_client_secret", "Enter the client secret of the app registration");
     // another app or tenant: the old sign-in no longer fits
     const same = co.clientId === clientId && (co.tenant || "consumers") === tenant;
-    oauth = { tenant, clientId, secret, refresh: same ? co.refresh || "" : "", account: same ? co.account || "" : "", connectedAt: same ? co.connectedAt || null : null, calendar: same ? !!co.calendar : false };
+    oauth = { tenant, clientId, secret, refresh: same ? co.refresh || "" : "", account: same ? co.account || "" : "", connectedAt: same ? co.connectedAt || null : null, calendar: same ? !!co.calendar : false, tasks: same ? !!co.tasks : false };
   }
   const value = { host, port, secure: !!b.secure, user: String(b.user || "").trim().slice(0, 200), from, auth, oauth,
     pass: b.clearPassword ? "" : typeof b.password === "string" && b.password ? encrypt(b.password.slice(0, 500)) : cur.pass || "" };
@@ -147,10 +149,14 @@ export async function oauthCallback(query, userId) {
   if (!tok.refresh_token) throw err(502, "oauth_failed", "Microsoft returned no refresh token (offline_access missing?)");
   const c = idClaims(tok.id_token);
   const account = String(c.email || c.preferred_username || "").toLowerCase();
-  s.oauth = { ...s.oauth, refresh: encrypt(tok.refresh_token), account, connectedAt: Date.now(), calendar: false };
-  // was the calendar permission granted too? (it needs Calendars.ReadWrite in the app registration)
-  try { const g = await tokenRequest(s.oauth, { grant_type: "refresh_token", refresh_token: tok.refresh_token }, GRAPH_SCOPE); s.oauth.calendar = String(g.scope || "").toLowerCase().includes("calendars.readwrite"); }
-  catch (_) { s.oauth.calendar = false; }
+  s.oauth = { ...s.oauth, refresh: encrypt(tok.refresh_token), account, connectedAt: Date.now(), calendar: false, tasks: false };
+  // were the calendar and the To Do permissions granted too? (Calendars.ReadWrite / Tasks.ReadWrite in the app registration)
+  const granted = async (scope, word) => {
+    try { const g = await tokenRequest(s.oauth, { grant_type: "refresh_token", refresh_token: tok.refresh_token }, scope); return String(g.scope || "").toLowerCase().includes(word); }
+    catch (_) { return false; }
+  };
+  s.oauth.calendar = await granted(GRAPH_SCOPE, "calendars.readwrite");
+  s.oauth.tasks = await granted(TASKS_SCOPE, "tasks.readwrite");
   if (EMAIL_RE.test(account)) {
     s.user = account;
     // Microsoft only sends as the signed-in account: keep the display name, use its address
@@ -183,25 +189,28 @@ async function accessToken(s) {
 }
 
 // An access token for Microsoft Graph (the calendar of the account connected under Settings → Mail)
-let graphCache = null;
-export async function graphToken() {
+const graphCache = {};
+// kind "calendar" (appointments) or "tasks" (To Do)
+export async function graphToken(kind = "calendar") {
+  const tasks = kind === "tasks";
   const s = await stored();
   if (!s || s.auth !== "oauth2" || !s.oauth || !s.oauth.refresh) throw err(409, "graph_not_connected", "Outlook-Termine brauchen die Anmeldung mit Microsoft (Einstellungen → Mail → OAuth2, Mit Microsoft verbinden) / Outlook appointments need the Microsoft sign-in (Settings → Mail)");
   // the sign-in from before the calendar version (or one without consent) carries no calendar permission
-  if (!s.oauth.calendar) {
+  if (tasks && !s.oauth.tasks) throw err(409, "graph_not_connected", "Kein Zugriff auf Microsoft To Do: In der App-Registrierung Tasks.ReadWrite (Microsoft Graph, delegiert) hinzufügen, dann Einstellungen → Mail → „Neu verbinden“ / no To Do access: add Tasks.ReadWrite, then Connect again");
+  if (!tasks && !s.oauth.calendar) {
     const when = s.oauth.connectedAt ? new Date(s.oauth.connectedAt).toLocaleDateString("de-DE", { timeZone: "Europe/Berlin" }) : "?";
     throw err(409, "graph_not_connected", `Kein Kalender-Zugriff: Die Microsoft-Anmeldung stammt vom ${when}, vor der Kalender-Umstellung. In der App-Registrierung Calendars.ReadWrite (Microsoft Graph, delegiert) hinzufügen, dann Einstellungen → Mail → „Neu verbinden“ / no calendar access: add Calendars.ReadWrite, then Settings → Mail → Connect again`);
   }
-  const key = s.oauth.clientId + s.oauth.refresh;
-  if (graphCache && graphCache.key === key && graphCache.until > Date.now()) return graphCache.token;
+  const key = s.oauth.clientId + s.oauth.refresh, hit = graphCache[kind];
+  if (hit && hit.key === key && hit.until > Date.now()) return hit.token;
   let tok;
-  try { tok = await tokenRequest(s.oauth, { grant_type: "refresh_token", refresh_token: unseal(s.oauth.refresh, "Microsoft sign-in") }, GRAPH_SCOPE); }
+  try { tok = await tokenRequest(s.oauth, { grant_type: "refresh_token", refresh_token: unseal(s.oauth.refresh, "Microsoft sign-in") }, tasks ? TASKS_SCOPE : GRAPH_SCOPE); }
   catch (e) {
-    e.message = "Kalender-Zugriff fehlt oder ist abgelaufen: in der App-Registrierung Calendars.ReadWrite hinzufügen, dann unter Einstellungen → Mail neu mit Microsoft verbinden / calendar access missing or expired. (" + e.message + ")";
+    e.message = (tasks ? "To-Do-Zugriff fehlt oder ist abgelaufen: Tasks.ReadWrite prüfen, dann neu mit Microsoft verbinden / To Do access missing or expired. (" + e.message + ")" : "") || "Kalender-Zugriff fehlt oder ist abgelaufen: in der App-Registrierung Calendars.ReadWrite hinzufügen, dann unter Einstellungen → Mail neu mit Microsoft verbinden / calendar access missing or expired. (" + e.message + ")";
     throw e;
   }
   if (tok.refresh_token) { s.oauth.refresh = encrypt(tok.refresh_token); await store(s); }
-  graphCache = { key: s.oauth.clientId + s.oauth.refresh, token: tok.access_token, until: Date.now() + (Math.max(60, +tok.expires_in || 3600) - 60) * 1000 };
+  graphCache[kind] = { key: s.oauth.clientId + s.oauth.refresh, token: tok.access_token, until: Date.now() + (Math.max(60, +tok.expires_in || 3600) - 60) * 1000 };
   return tok.access_token;
 }
 
