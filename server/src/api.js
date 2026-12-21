@@ -8,7 +8,7 @@ import { eventsRoute, closeUser } from "./events.js";
 import { filesRoutes, allowedTypes, forgetFileTypes } from "./files.js";
 import { jobsRoutes } from "./jobsapi.js";
 import { EMAIL_RE } from "./mail.js";
-import { calendarStates } from "./calendar.js";
+import { calendarStates, syncSoon } from "./calendar.js";
 import { cleanStatusList, loadStatuses, saveStatuses, firstOpen, STATUS_ID_RE } from "./statuses.js";
 
 const RANK = { readonly: 0, member: 1, admin: 2 };
@@ -174,7 +174,7 @@ export async function apiRoutes(app) {
       await c.query("insert into change_log (action, item_id, item_title, by_user, changes) values ($1, $2, $3, $4, $5)", [action, id, next.title, req.user.id, JSON.stringify(changes)]);
       return true;
     });
-    if (saved) { notify("items"); notify("log"); }
+    if (saved) { notify("items"); notify("log"); syncSoon(id, req.log); }   // Outlook appointment / To Do task follows the item
     return { ok: true, id, changed: saved };
   });
 
@@ -187,7 +187,7 @@ export async function apiRoutes(app) {
       return !!row;
     });
     if (!gone) throw err(404, "not_found");
-    notify("items"); notify("log");
+    notify("items"); notify("log"); syncSoon(id, req.log);
     return { ok: true };
   });
 
@@ -289,6 +289,7 @@ export async function apiRoutes(app) {
       const list = cur.list.filter((x) => x.id !== id);
       if (!list.some((x) => !x.closed)) throw err(409, "last_open_status", "Keep at least one open status");
       const rows = (await c.query("select id, title from items where status = $1 for update", [id])).rows;
+      rows.forEach((r) => syncSoon(r.id, req.log));
       if (rows.length && !list.some((x) => x.id === to)) throw err(400, "bad_target", "Choose the status its items move to");
       for (const r of rows) {
         await c.query("update items set status = $2, updated_at = now(), updated_by = $3 where id = $1", [r.id, to, req.user.id]);

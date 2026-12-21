@@ -6,11 +6,11 @@
 // Appointments sent by the first version as mail invitations (iCalendar, no event id) get a mail cancellation once.
 import crypto from "node:crypto";
 import { config } from "./config.js";
-import { q, pool } from "./db.js";
+import { q, pool, notify } from "./db.js";
 import { itemOut } from "./api.js";
 import { loadStatuses } from "./statuses.js";
 import { nextDue, parseYmd, DATE_RE } from "./schedule.js";
-import { transport, graphToken } from "./mail.js";
+import { transport, graphToken, mailView } from "./mail.js";
 
 const TZID = "Europe/Berlin";
 const DURATION_MIN = 30;   // appointments with a time last 30 minutes; without a time they are all-day
@@ -224,8 +224,38 @@ export function graphTask(t, lang) {
 //  - written before but no longer so (box unticked, closed, deleted, date removed): the appointment is deleted
 //    (Outlook sends the attendees a cancellation)
 // graph / mail: for tests. `only` (a list of item ids) limits a run to these items, so real items stay untouched.
-export async function syncCalendar({ lang = "de", graph, mail: givenMail, only } = {}) {
-  const g = graph || graphClient();
+// One sync at a time: the job and the syncs after a save never write the same item twice at once
+let serial = Promise.resolve();
+export function syncCalendar(opts) {
+  const run = serial.then(() => syncRun(opts || {}));
+  serial = run.catch(() => {});
+  return run;
+}
+
+// Right after an item is saved or deleted: sync just that item (a few seconds later, so quick saves go out once).
+// Only when the Microsoft calendar is connected; the Outlook job stays the safety net (it retries failures).
+const soon = new Set();
+let soonTimer = null;
+export function syncSoon(id, log) {
+  soon.add(String(id));
+  clearTimeout(soonTimer);
+  soonTimer = setTimeout(async () => {
+    const ids = [...soon]; soon.clear();
+    try {
+      const m = await mailView();
+      if (!m.oauth || !(m.oauth.calendar || m.oauth.tasks)) return;
+      const job = (await q("select lang from jobs where action = 'outlook_sync' order by created_at limit 1")).rows[0];
+      const c = await syncCalendar({ lang: (job && job.lang) || "de", only: ids });
+      if (c.sent + c.updated + c.cancelled + c.errors.length) notify("items");
+      if (log && c.errors.length) log.warn({ items: ids, errors: c.errors }, "outlook sync after save failed");
+    } catch (e) { if (log) log.warn({ items: ids, err: String(e.message || e) }, "outlook sync after save failed"); }
+  }, 3000);
+}
+
+let testGraph = null;   // tests only: a fake Graph client for the syncs after a save
+export const setTestGraph = (g) => { testGraph = g; };
+async function syncRun({ lang = "de", graph, mail: givenMail, only } = {}) {
+  const g = graph || testGraph || graphClient();
   const { list } = await loadStatuses(pool);
   const closed = new Set(list.filter((x) => x.closed).map((x) => x.id));
   const items = new Map((await q("select * from items")).rows.map((r) => [r.id, itemOut(r)]));
