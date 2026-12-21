@@ -863,6 +863,8 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
         <div class="grid2">
           <div class="field job-report"><label for="jSubject" data-de="Betreff (optional)">Subject (optional)</label><input id="jSubject" maxlength="200" placeholder="{name}: {count} items, {overdue} overdue" data-de-ph="{name}: {count} Einträge, {overdue} überfällig"></div>
           <div class="field"><label for="jLang" data-de="Sprache der Mail">Mail language</label><select id="jLang"><option value="de">Deutsch</option><option value="en">English</option></select></div>
+          <div class="field job-sync"><label for="jDuration" data-de="Dauer der Termine mit Uhrzeit">Length of appointments with a time</label><select id="jDuration"><option value="5">5 min</option><option value="10">10 min</option><option value="15">15 min</option><option value="20">20 min</option><option value="30">30 min</option><option value="45">45 min</option><option value="60" data-de="1 Std.">1 h</option><option value="90" data-de="1.5 Std.">1.5 h</option><option value="120" data-de="2 Std.">2 h</option><option value="180" data-de="3 Std.">3 h</option><option value="240" data-de="4 Std.">4 h</option></select>
+            <small class="hint" data-de="Ohne Uhrzeit sind Termine ganztägig. Eine neue Dauer wird beim nächsten Lauf auf alle Termine übertragen.">Without a time, appointments are all-day. A new length is applied to all appointments at the next run.</small></div>
         </div>
         <div class="field job-report"><label for="jFilter" data-de="Auswahl der Einträge">Which items</label>
           <div class="job-sched"><select id="jKind" aria-label="Kind" data-de-aria="Art"><option value="query" data-de="Filtersprache">Filter language</option><option value="js" data-de="JavaScript (nur Admins)">JavaScript (Admins only)</option></select>
@@ -3591,6 +3593,7 @@ return items.filter(i => i.overdue && i.prioRank <= 2)
     jobEdit = j ? j.id : "job-" + Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
     const s = schedKind(j && j.schedule);
     $("jAction").value = j ? j.action || "mail_report" : "mail_report";
+    $("jDuration").value = String((j && j.durationMin) || 15);
     $("jAction").disabled = !!j;   // the kind of an existing job stays
     showJobAction();
     $("jName").value = j ? j.name : L("Overdue items", "Überfällige Einträge");
@@ -3634,7 +3637,7 @@ return items.filter(i => i.overdue && i.prioRank <= 2)
     const columns = jobColumns();
     if (!columns.length && !sync) return err(L("Pick at least one column", "Wählen Sie mindestens eine Spalte"));
     const body = {
-      action: $("jAction").value, name: $("jName").value, enabled: $("jEnabled").checked, schedule: sched, recipients: $("jTo").value,
+      action: $("jAction").value, durationMin: +$("jDuration").value, name: $("jName").value, enabled: $("jEnabled").checked, schedule: sched, recipients: $("jTo").value,
       subject: $("jSubject").value, lang: $("jLang").value, sendEmpty: $("jEmpty").checked, columns,
       filterKind: $("jKind").value, filter: $("jFilter").value,
     };

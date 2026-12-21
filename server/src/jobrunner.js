@@ -75,7 +75,7 @@ export async function runJob(job, trigger, log) {
   try {
     if (job.action === "outlook_sync") {
       // Outlook appointments for the items with the Outlook box ticked, in the connected calendar (Microsoft Graph)
-      const en = job.lang === "en", c = await syncCalendar({ lang: job.lang });
+      const en = job.lang === "en", c = await syncCalendar({ lang: job.lang, duration: job.duration_min || 15 });
       count = c.sent + c.updated + c.cancelled;
       status = c.errors.length ? "error" : count ? "ok" : "empty";
       message = (en

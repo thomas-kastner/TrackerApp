@@ -13,7 +13,7 @@ import { nextDue, parseYmd, DATE_RE } from "./schedule.js";
 import { transport, graphToken, mailView } from "./mail.js";
 
 const TZID = "Europe/Berlin";
-const DURATION_MIN = 30;   // appointments with a time last 30 minutes; without a time they are all-day
+const DURATION_MIN = 15;   // default length of appointments with a time (set on the Outlook job); without a time they are all-day
 const p2 = (n) => String(n).padStart(2, "0");
 const DOW = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"];
 const host = (() => { try { return new URL(config.publicUrl).hostname; } catch (_) { return "trackerapp"; } })();
@@ -157,11 +157,11 @@ export function graphRecurrence(r, start) {
 }
 
 // The Graph event of an item. attendees: the addresses under "Assigned to" without the own account.
-export function graphEvent(snap, attendees, lang) {
+export function graphEvent(snap, attendees, lang, duration = DURATION_MIN) {
   const start = firstStart(snap);
   if (!start) throw new Error("no date");
   if (start.allDay) start.at = new Date(start.at.getFullYear(), start.at.getMonth(), start.at.getDate());   // all-day: midnight to midnight
-  const end = start.allDay ? new Date(start.at.getFullYear(), start.at.getMonth(), start.at.getDate() + 1) : new Date(start.at.getTime() + DURATION_MIN * 60e3);
+  const end = start.allDay ? new Date(start.at.getFullYear(), start.at.getMonth(), start.at.getDate() + 1) : new Date(start.at.getTime() + duration * 60e3);
   return {
     subject: String(snap.title || "").slice(0, 255),
     body: { contentType: "html", content: bodyOf(snap, lang !== "en").html },
@@ -244,8 +244,8 @@ export function syncSoon(id, log) {
     try {
       const m = await mailView();
       if (!m.oauth || !(m.oauth.calendar || m.oauth.tasks)) return;
-      const job = (await q("select lang from jobs where action = 'outlook_sync' order by created_at limit 1")).rows[0];
-      const c = await syncCalendar({ lang: (job && job.lang) || "de", only: ids });
+      const job = (await q("select lang, duration_min from jobs where action = 'outlook_sync' order by created_at limit 1")).rows[0];
+      const c = await syncCalendar({ lang: (job && job.lang) || "de", duration: (job && job.duration_min) || DURATION_MIN, only: ids });
       if (c.sent + c.updated + c.cancelled + c.errors.length) notify("items");
       if (log && c.errors.length) log.warn({ items: ids, errors: c.errors }, "outlook sync after save failed");
     } catch (e) { if (log) log.warn({ items: ids, err: String(e.message || e) }, "outlook sync after save failed"); }
@@ -254,7 +254,7 @@ export function syncSoon(id, log) {
 
 let testGraph = null;   // tests only: a fake Graph client for the syncs after a save
 export const setTestGraph = (g) => { testGraph = g; };
-async function syncRun({ lang = "de", graph, mail: givenMail, only } = {}) {
+async function syncRun({ lang = "de", graph, mail: givenMail, only, duration = DURATION_MIN } = {}) {
   const g = graph || testGraph || graphClient();
   const { list } = await loadStatuses(pool);
   const closed = new Set(list.filter((x) => x.closed).map((x) => x.id));
@@ -302,7 +302,9 @@ async function syncRun({ lang = "de", graph, mail: givenMail, only } = {}) {
     try {
       if (kind) {
         const tsnap = kind === "task" ? taskSnap(it, isClosed) : null;
-        const h = kind === "task" ? crypto.createHash("sha256").update(JSON.stringify({ task: tsnap })).digest("hex") : hashOf(snap, to);
+        const h = kind === "task" ? crypto.createHash("sha256").update(JSON.stringify({ task: tsnap })).digest("hex")
+          // the length only matters for appointments with a time: a new length updates those, not the all-day ones
+          : hashOf(firstStart(snap).allDay || duration === 30 ? snap : { ...snap, duration }, to);
         const same = row && row.event_id && (row.kind || "event") === kind;
         if (same && row.hash === h) { c.unchanged++; continue; }
         if (live && !same) await drop(row, snap);   // appointment ↔ task, or a mail invitation of the first version
@@ -312,7 +314,7 @@ async function syncRun({ lang = "de", graph, mail: givenMail, only } = {}) {
           if (objId) { try { await g.updateTask(l, objId, t); } catch (e) { if (unhandled(e)) throw e; objId = null; } }
           if (!objId) objId = (await g.createTask(l, t)).id;
         } else {
-          const ev = graphEvent(snap, to, lang);
+          const ev = graphEvent(snap, to, lang, duration);
           if (objId) { try { await g.update(objId, ev); } catch (e) { if (unhandled(e)) throw e; objId = null; } }   // deleted in Outlook: write it again
           if (!objId) objId = (await g.create(ev)).id;
         }

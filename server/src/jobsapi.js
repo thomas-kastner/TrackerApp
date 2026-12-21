@@ -13,7 +13,7 @@ const ms = (d) => (d ? new Date(d).getTime() : null);
 
 const jobOut = (r) => ({
   id: r.id, name: r.name, enabled: r.enabled, action: r.action, owner: r.owner || "", schedule: r.schedule,
-  filterKind: r.filter_kind, filter: r.filter, recipients: r.recipients, subject: r.subject, lang: r.lang, sendEmpty: r.send_empty, columns: r.columns || null,
+  filterKind: r.filter_kind, filter: r.filter, recipients: r.recipients, subject: r.subject, lang: r.lang, sendEmpty: r.send_empty, columns: r.columns || null, durationMin: r.duration_min || 15,
   nextRunAt: ms(r.next_run_at), lastRunAt: ms(r.last_run_at), lastStatus: r.last_status || "", lastMessage: r.last_message || "",
   updatedAt: ms(r.updated_at), updatedBy: r.updated_by || "",
 });
@@ -98,14 +98,16 @@ export async function jobsRoutes(app, { requireRole }) {
     const lang = b.lang === "en" ? "en" : "de";
     const cols = cleanColumns(b.columns);   // null = the default columns
     const next = enabled ? nextRun(schedule) : null;
+    const DURATIONS = [5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240];
+    const duration = DURATIONS.includes(+b.durationMin) ? +b.durationMin : (cur && cur.duration_min) || 15;
     if (cur && cur.action !== action) throw err(400, "action_fixed", "The kind of a job cannot be changed; create a new job");
-    await q(`insert into jobs (id, name, enabled, owner, schedule, filter_kind, filter, recipients, subject, lang, send_empty, next_run_at, updated_by, columns, action)
-             values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $4, $13, $14)
+    await q(`insert into jobs (id, name, enabled, owner, schedule, filter_kind, filter, recipients, subject, lang, send_empty, next_run_at, updated_by, columns, action, duration_min)
+             values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $4, $13, $14, $15)
              on conflict (id) do update set name = excluded.name, enabled = excluded.enabled, schedule = excluded.schedule,
                filter_kind = excluded.filter_kind, filter = excluded.filter, recipients = excluded.recipients, subject = excluded.subject,
-               lang = excluded.lang, send_empty = excluded.send_empty, next_run_at = excluded.next_run_at, columns = excluded.columns,
+               lang = excluded.lang, send_empty = excluded.send_empty, next_run_at = excluded.next_run_at, columns = excluded.columns, duration_min = excluded.duration_min,
                updated_at = now(), updated_by = $4`,
-      [id, name, enabled, req.user.id, JSON.stringify(schedule), filterKind, filter, recipients, text(b.subject, 200), lang, !!b.sendEmpty, next, cols ? JSON.stringify(cols) : null, action]);
+      [id, name, enabled, req.user.id, JSON.stringify(schedule), filterKind, filter, recipients, text(b.subject, 200), lang, !!b.sendEmpty, next, cols ? JSON.stringify(cols) : null, action, duration]);
     notify("jobs");
     return { ok: true, id, nextRunAt: ms(next) };
   });
