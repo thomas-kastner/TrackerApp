@@ -10,6 +10,9 @@ export KC_CLI_PASSWORD="${KC_CLI_PASSWORD:-$KC_BOOTSTRAP_ADMIN_PASSWORD}"
 kc config credentials --server http://localhost:8080/kc --realm master --user "${KC_ADMIN:-$KC_BOOTSTRAP_ADMIN_USERNAME}"
 ID="$(kc get clients -r trackerapp -q clientId=trackerapp --fields id --format csv --noquotes)"
 kc update "clients/$ID" -r trackerapp -s serviceAccountsEnabled=true
+# Keycloak 26.8 and later accept admin API calls only with this client scope
+SCOPE="$(kc get client-scopes -r trackerapp --fields id,name --format csv --noquotes | tr -d '\r' | sed -n 's/,kc-admin-api$//p')"
+if [ -n "$SCOPE" ]; then kc update "clients/$ID/optional-client-scopes/$SCOPE" -r trackerapp -b '{}'; fi
 kc add-roles -r trackerapp --uusername service-account-trackerapp --cclientid realm-management --rolename manage-users --rolename view-users
 kc update realms/trackerapp -f - <<JSON
 {"verifyEmail": true, "resetPasswordAllowed": true, "actionTokenGeneratedByUserLifespan": 3600,

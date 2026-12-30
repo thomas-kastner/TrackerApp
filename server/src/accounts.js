@@ -18,7 +18,7 @@ async function token() {
   if (tok && tok.until > Date.now()) return tok.value;
   const r = await fetch(realmUrl() + "/protocol/openid-connect/token", {
     method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, signal: AbortSignal.timeout(10000),
-    body: new URLSearchParams({ grant_type: "client_credentials", client_id: config.oidc.clientId, client_secret: config.oidc.clientSecret }),
+    body: new URLSearchParams({ grant_type: "client_credentials", scope: "kc-admin-api", client_id: config.oidc.clientId, client_secret: config.oidc.clientSecret }),
   });
   const d = await r.json().catch(() => ({}));
   if (!r.ok) throw err(503, "kc_setup", "Keycloak is not set up for this yet: run keycloak/setup.sh");
@@ -40,7 +40,7 @@ async function kc(method, path, body) {
   if (r.status === 409) throw err(409, /email/i.test((d && d.errorMessage) || "") ? "email_used" : "username_used", (d && d.errorMessage) || "");
   if (!r.ok) {
     const m = (d && (d.errorMessage || d.error_description || d.error)) || "";
-    throw err(400, /password/i.test(m) ? "bad_password" : "kc_refused", m);
+    throw err(400, /passwor[dt]/i.test(m) ? "bad_password" : "kc_refused", m);
   }
   return d;
 }

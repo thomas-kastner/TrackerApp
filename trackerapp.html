@@ -4003,7 +4003,7 @@ return items.filter(i => i.overdue && i.prioRank <= 2)
     $("acSave").disabled = need.length > 0;
     const newMail = acEdit && m !== acEdit.email.toLowerCase();
     $("acNeed").textContent = need.length ? L("Still missing: ", "Es fehlt noch: ") + need.join(", ")
-      : !acEdit ? L("At the first sign-in the person sets an own password and then gets a mail to confirm the address (link valid for 60 minutes).", "Bei der ersten Anmeldung vergibt die Person ein eigenes Passwort und bekommt danach eine Mail zum Bestätigen der Adresse (Link 60 Minuten gültig).")
+      : !acEdit ? L("At the first sign-in the person gets a mail to confirm the address (link valid for 60 minutes) and then sets an own password.", "Bei der ersten Anmeldung bekommt die Person eine Mail zum Bestätigen der Adresse (Link 60 Minuten gültig) und vergibt danach ein eigenes Passwort.")
       : newMail || p ? L("Saving signs the person out everywhere.", "Beim Speichern wird die Person überall abgemeldet.") + (newMail ? L(" The new address must be confirmed at the next sign-in.", " Die neue Adresse muss bei der nächsten Anmeldung bestätigt werden.") : "") : "";
     return !need.length;
   }

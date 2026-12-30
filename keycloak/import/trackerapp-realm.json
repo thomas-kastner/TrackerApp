@@ -57,6 +57,8 @@
       "implicitFlowEnabled": false,
       "directAccessGrantsEnabled": false,
       "serviceAccountsEnabled": true,
+      "defaultClientScopes": ["web-origins", "acr", "profile", "roles", "basic", "email"],
+      "optionalClientScopes": ["kc-admin-api"],
       "frontchannelLogout": true,
       "redirectUris": ["${TRACKERAPP_PUBLIC_URL}/auth/callback"],
       "webOrigins": ["${TRACKERAPP_PUBLIC_URL}"],
