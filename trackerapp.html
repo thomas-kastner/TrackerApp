@@ -770,6 +770,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
       <button class="tab" type="button" role="tab" data-tab="categories" aria-selected="false" data-de="Kategorien">Categories</button>
       <button class="tab" type="button" role="tab" data-tab="companies" aria-selected="false" data-de="Firmen">Companies</button>
       <button class="tab" type="button" role="tab" data-tab="statuses" aria-selected="false" data-de="Status">Statuses</button>
+      <button class="tab" type="button" role="tab" data-tab="users" aria-selected="false" hidden data-de="Benutzer">Users</button>
       <button class="tab" type="button" role="tab" data-tab="jobs" aria-selected="false" hidden>Jobs</button>
       <button class="tab" type="button" role="tab" data-tab="mail" aria-selected="false" hidden>Mail</button>
       <button class="tab" type="button" role="tab" data-tab="filetypes" aria-selected="false" hidden data-de="Dateitypen">File types</button>
@@ -833,6 +834,13 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
         <input id="newSt" maxlength="40" placeholder="New status" autocomplete="off" data-de-ph="Neuer Status">
         <button class="btn btn-primary btn-sm" id="addStBtn" type="button" data-de="Status hinzufügen">Add status</button>
       </div>
+    </div>
+
+    <div class="tabpanel" data-panel="users" role="tabpanel" hidden>
+      <p class="hint" data-de="Konten und Passwörter verwaltet Keycloak, die Anmeldung der TrackerApp. Es öffnet sich in einem neuen Tab und verlangt ein Konto mit Keycloak-Adminrechten (KEYCLOAK_ADMIN aus der .env); Admin in der TrackerApp allein genügt dafür nicht.">Accounts and passwords are managed in Keycloak, the sign-in of TrackerApp. It opens in a new tab and needs an account with Keycloak admin rights (KEYCLOAK_ADMIN from .env); being an Admin in TrackerApp alone is not enough.</p>
+      <p><a class="btn btn-primary" id="kcUsers" target="_blank" rel="noopener" data-de="Benutzerverwaltung öffnen">Open user management</a>
+        <a class="btn" id="kcAddUser" target="_blank" rel="noopener" data-de="Neuen Benutzer anlegen">Create a new user</a></p>
+      <p class="hint" data-de="Startpasswort setzen: Benutzer öffnen → Credentials → Set password (mindestens 12 Zeichen, „Temporary“ eingeschaltet lassen). Nach der ersten Anmeldung erscheint die Person im Bereich Benutzer auf der Startseite; dort vergeben Admins die Rolle.">Set the first password: open the user → Credentials → Set password (at least 12 characters, leave “Temporary” on). After the first sign-in the person appears in the Users section of the start page, where Admins set the role.</p>
     </div>
 
     <div class="tabpanel" data-panel="jobs" role="tabpanel" hidden>
@@ -1859,7 +1867,10 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
     document.querySelector('#setDlg .tab[data-tab="jobs"]').hidden = !srvMode;
     document.querySelector('#setDlg .tab[data-tab="mail"]').hidden = !(srvMode && isAdmin());
     document.querySelector('#setDlg .tab[data-tab="filetypes"]').hidden = !(srvMode && isAdmin());
-    if ((setTab === "jobs" && !srvMode) || ((setTab === "mail" || setTab === "filetypes") && !(srvMode && isAdmin()))) setTab = "display";
+    document.querySelector('#setDlg .tab[data-tab="users"]').hidden = !(srvMode && isAdmin());
+    const kc = (srvSession && srvSession.usersUrl) || "";
+    if (kc) { $("kcUsers").href = kc; $("kcAddUser").href = kc + "/add-user"; }
+    if ((setTab === "jobs" && !srvMode) || ((setTab === "users" || setTab === "mail" || setTab === "filetypes") && !(srvMode && isAdmin()))) setTab = "display";
     document.querySelectorAll("#setDlg .tab").forEach((t) => t.setAttribute("aria-selected", String(t.dataset.tab === setTab)));
     document.querySelectorAll("#setDlg .tabpanel").forEach((p) => { p.hidden = p.dataset.panel !== setTab; });
     const d = prefs.display || {};

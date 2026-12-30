@@ -1,7 +1,7 @@
 // REST API under /api. Every route needs a signed-in person; the role decides what they may change.
 import { config } from "./config.js";
 import { q, tx, notify, pool } from "./db.js";
-import { accountUrl } from "./auth.js";
+import { accountUrl, usersUrl } from "./auth.js";
 import { cleanNotesHtml } from "./sanitize.js";
 import { cleanRep, DATE_RE, TIME_RE } from "./schedule.js";
 import { eventsRoute, closeUser } from "./events.js";
@@ -118,6 +118,7 @@ export async function apiRoutes(app) {
   app.get("/session", async (req) => ({
     user: { id: req.user.id, username: req.user.username, name: req.user.name, email: req.user.email, role: req.user.role },
     accountUrl: accountUrl(),
+    ...(req.user.role === "admin" ? { usersUrl: usersUrl() } : {}),
     maxUploadMb: config.maxUploadMb,
   }));
 

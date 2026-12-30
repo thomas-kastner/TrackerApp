@@ -41,6 +41,8 @@ Der erste Start dauert 1–2 Minuten: Keycloak legt das Realm `trackerapp` an, d
 
 ## Benutzer anlegen
 
+Abkürzung für Admins: TrackerApp → Einstellungen → **Benutzer** öffnet die Benutzerliste in Keycloak direkt. Auch dort gilt die Anmeldung aus Schritt 1.
+
 1. Keycloak-Administration öffnen: `https://<host>/kc/admin/` (nur aus den Netzen in `ADMIN_ALLOW`, Standard: private Netze; sonst per SSH-Tunnel). Anmeldung mit `KEYCLOAK_ADMIN` / `KEYCLOAK_ADMIN_PASSWORD`.
 2. Realm **trackerapp** wählen → **Users** → **Add user**: Benutzername, Name, E-Mail → **Credentials** → Passwort setzen (Haken bei „Temporary“, dann muss die Person es bei der ersten Anmeldung ändern).
 3. Die Person meldet sich unter `https://<host>/` an und erscheint danach in der TrackerApp im Bereich **Benutzer**.

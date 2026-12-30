@@ -22,6 +22,11 @@ export const hashSid = (sid) => sha256(sid).toString("hex");
 // only same-site paths, never back into /auth
 const safeNext = (n) => (typeof n === "string" && /^\/(?!\/)[^\s\\]{0,500}$/.test(n) && !n.startsWith("/auth/") ? n : "/");
 
+// Keycloak administration, list of the TrackerApp accounts (Settings → Users); Keycloak asks for its own admin sign-in
+export const usersUrl = () => {
+  const [base, realm] = config.oidc.issuer.split("/realms/");
+  return `${base}/admin/master/console/#/${realm}/users`;
+};
 export const accountUrl = () => `${config.oidc.issuer}/account/account-security/signing-in`;
 
 function plainPage(title, text, linkHref, linkText) {
