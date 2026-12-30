@@ -1,0 +1,71 @@
+{
+  "realm": "trackerapp",
+  "displayName": "TrackerApp",
+  "enabled": true,
+  "sslRequired": "external",
+  "registrationAllowed": false,
+  "resetPasswordAllowed": true,
+  "rememberMe": false,
+  "loginWithEmailAllowed": true,
+  "duplicateEmailsAllowed": false,
+  "verifyEmail": true,
+  "actionTokenGeneratedByUserLifespan": 3600,
+  "smtpServer": {
+    "host": "app", "port": "2525", "from": "noreply@trackerapp.local", "fromDisplayName": "TrackerApp",
+    "ssl": "false", "starttls": "false", "auth": "true", "user": "keycloak", "password": "${TRACKERAPP_CLIENT_SECRET}"
+  },
+  "editUsernameAllowed": false,
+  "bruteForceProtected": true,
+  "permanentLockout": false,
+  "failureFactor": 5,
+  "waitIncrementSeconds": 60,
+  "maxFailureWaitSeconds": 900,
+  "minimumQuickLoginWaitSeconds": 60,
+  "quickLoginCheckMilliSeconds": 1000,
+  "maxDeltaTimeSeconds": 43200,
+  "passwordPolicy": "length(12) and notUsername and notEmail and passwordHistory(3)",
+  "otpPolicyType": "totp",
+  "otpPolicyAlgorithm": "HmacSHA1",
+  "otpPolicyDigits": 6,
+  "otpPolicyPeriod": 30,
+  "otpPolicyLookAheadWindow": 1,
+  "otpSupportedApplications": ["totpAppGoogleName", "totpAppMicrosoftAuthenticatorName", "totpAppFreeOTPName"],
+  "internationalizationEnabled": true,
+  "supportedLocales": ["de", "en"],
+  "defaultLocale": "de",
+  "ssoSessionIdleTimeout": 7200,
+  "ssoSessionMaxLifespan": 43200,
+  "accessTokenLifespan": 300,
+  "users": [
+    {
+      "username": "service-account-trackerapp",
+      "enabled": true,
+      "serviceAccountClientId": "trackerapp",
+      "clientRoles": { "realm-management": ["manage-users", "view-users"] }
+    }
+  ],
+  "clients": [
+    {
+      "clientId": "trackerapp",
+      "name": "TrackerApp",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${TRACKERAPP_CLIENT_SECRET}",
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "frontchannelLogout": true,
+      "redirectUris": ["${TRACKERAPP_PUBLIC_URL}/auth/callback"],
+      "webOrigins": ["${TRACKERAPP_PUBLIC_URL}"],
+      "rootUrl": "${TRACKERAPP_PUBLIC_URL}",
+      "baseUrl": "/",
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "${TRACKERAPP_PUBLIC_URL}/*"
+      }
+    }
+  ]
+}
