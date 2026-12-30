@@ -180,6 +180,8 @@ section > h2 small { font-size: 0.8125rem; font-weight: 400; color: var(--muted)
 .st-opts select, .st-opts input[type="text"] { font-size: 0.8125rem; padding: 0.2rem 0.4rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--card); color: var(--body); }
 .st-opts .n { margin-left: auto; color: var(--muted); }
 .st-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--tert); font-size: 0.8125rem; }
+.draft-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; padding: 8px 12px; border: 1px solid var(--line); border-left: 4px solid var(--teal); border-radius: var(--radius); background: var(--tert); font-size: 0.875rem; }
+.draft-row > span { flex: 1 1 16rem; min-width: 0; overflow-wrap: anywhere; }
 .stwrap { position: relative; display: inline-flex; }
 .stwrap::after { content: "▾"; position: absolute; right: 0.5rem; top: 50%; transform: translateY(-52%); font-size: 0.7rem; pointer-events: none; color: inherit; }
 .stsel { appearance: none; -webkit-appearance: none; font-family: inherit; padding-right: 1.5rem; cursor: pointer; }
@@ -540,6 +542,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
 
 <main>
   <div class="inner">
+    <div id="drafts" role="status" hidden></div>
     <section aria-labelledby="ovH">
       <h2 id="ovH" data-de="Übersicht">Overview</h2>
       <div class="cards" id="cards"></div>
@@ -635,6 +638,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
   <div class="dlg-head" title="Drag to move, double-click for the normal size and place" data-de-title="Ziehen zum Verschieben, Doppelklick für normale Größe und Position"><h2 id="dlgTitle">New item</h2></div>
   <div class="dlg-grip" id="dlgGrip" title="Drag to resize" data-de-title="Ziehen, um die Größe zu ändern"></div>
   <form class="edit" id="form" novalidate>
+    <div id="fDraft" role="status" hidden></div>
     <div class="field"><label for="fTitle" data-de="Betreff">Item subject</label><input id="fTitle" maxlength="200" autocomplete="off"></div>
     <div class="field"><label for="fCompany" data-de="Firma">Company</label>
       <select id="fCompany"><option value="">-</option></select></div>
@@ -2277,7 +2281,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
   }
 
   function render() {
-    fillCompanySelects(); renderCards(); renderItems(); renderLog(); renderUsers(); renderWho();
+    fillCompanySelects(); renderCards(); renderItems(); renderLog(); renderUsers(); renderWho(); renderDrafts();
     document.querySelectorAll(".card-new").forEach((b) => { b.hidden = !canWrite; });
     if ($("setDlg").open) renderSettings();
   }
@@ -2347,9 +2351,145 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
     renderAssignRecent();
     histOpen = false;
     if (it) renderHistory(it.id); else { $("hist").hidden = true; $("histBtn").hidden = true; }
-    $("dlg").showModal();
+    if (!$("dlg").open) $("dlg").showModal();
     if (canWrite) $("fTitle").focus();
+    startDraft(it);
   }
+
+  // ---------- drafts: unsaved input of the item window, kept in this browser ----------
+  // Written about once a second while someone types; removed by Save, Cancel and Delete, otherwise after 7 days.
+  // Every opened window has its own draft, so two tabs never overwrite each other. A lock marks drafts still being typed in another tab.
+  const DRAFT_PRE = "trackerapp.draft.", DRAFT_DAYS = 7;
+  const DRAFT_FIELDS = ["fTitle", "fCompany", "fStatus", "fPrio", "fCat", "fDueKind", "fEvery", "fFreq", "fMonth", "fDom", "fNth", "fDow", "fDue", "fTime", "fFrom", "fUntil", "fAssign"];
+  let draft = null, draftT = 0, draftSeq = 0;
+  const readForm = () => ({
+    v: Object.fromEntries(DRAFT_FIELDS.map((id) => [id, $(id).value])),
+    private: $("fPrivate").checked, outlook: $("fOutlook").checked,
+    by: (document.querySelector('input[name="fBy"]:checked') || {}).value || "day",
+    days: [...$("fDays").querySelectorAll('button[aria-pressed="true"]')].map((b) => +b.dataset.dow),
+    html: $("fNotes").innerHTML, atts: editAtts.filter((a) => !a.pending).map(cleanAtt).filter(Boolean),
+  });
+  function startDraft(it) {
+    endDraft();
+    $("fDraft").hidden = true;
+    if (!canWrite) return;
+    const key = DRAFT_PRE + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+    draft = { key, itemId: it ? it.id : "", num: it ? it.num : 0, base: it ? it.updatedAt : 0, start: JSON.stringify(readForm()), last: "", release: null, freed: Promise.resolve() };
+    lockDraft(draft);
+    if (it) draftHint(it.id);
+  }
+  function lockDraft(d) {
+    if (!navigator.locks) return;   // only on https and localhost
+    d.freed = navigator.locks.request(d.key, () => new Promise((ok) => { if (d.ended) ok(); else d.release = ok; })).catch(() => {});
+  }
+  function endDraft() {
+    clearTimeout(draftT); draftT = 0;
+    const d = draft; draft = null;
+    if (!d) return Promise.resolve();
+    d.ended = true; if (d.release) d.release();
+    return d.freed;
+  }
+  function saveDraft() {
+    clearTimeout(draftT); draftT = 0;
+    if (!draft || !$("dlg").open || !canWrite) return;
+    const form = readForm(), json = JSON.stringify(form);
+    if (json === draft.last) return;
+    try {
+      if (json === draft.start) localStorage.removeItem(draft.key);   // everything undone again
+      else localStorage.setItem(draft.key, JSON.stringify({ user: me || "", at: Date.now(), itemId: draft.itemId, num: draft.num, base: draft.base, form }));
+      draft.last = json;
+    } catch (_) {
+      draftRow($("fDraft"), L("This input is too large to be kept as a draft. Save the item soon.", "Diese Eingaben sind zu groß für einen Entwurf. Bitte den Eintrag bald speichern."));
+    }
+  }
+  const touchDraft = () => { if (draft && $("dlg").open && !draftT) draftT = setTimeout(saveDraft, 1000); };
+  function dropDraft() {
+    clearTimeout(draftT); draftT = 0;
+    if (draft) { try { localStorage.removeItem(draft.key); } catch (_) {} }
+    endDraft();
+  }
+  function readDraft(key) {
+    try { const d = JSON.parse(localStorage.getItem(key)); return d && d.form && d.form.v ? { ...d, key } : null; } catch (_) { return null; }
+  }
+  // drafts of the signed-in person that no open window is working on, newest first
+  async function listDrafts() {
+    let keys = [];
+    try { keys = Object.keys(localStorage).filter((k) => k.startsWith(DRAFT_PRE)); } catch (_) {}
+    if (!keys.length) return [];
+    const held = new Set();
+    if (navigator.locks) try { (await navigator.locks.query()).held.forEach((x) => held.add(x.name)); } catch (_) {}
+    return keys.map((k) => {
+      const d = readDraft(k);
+      if (!d || !(d.at > Date.now() - DRAFT_DAYS * 864e5)) { if (!held.has(k)) try { localStorage.removeItem(k); } catch (_) {} return null; }
+      return d;
+    }).filter((d) => d && d.user === (me || "") && !held.has(d.key) && !(draft && draft.key === d.key)).sort((a, b) => b.at - a.at);
+  }
+  function draftRow(box, text, d) {
+    const row = el("div", "draft-row"); row.append(el("span", null, text));
+    if (d) {
+      const go = el("button", "btn btn-primary btn-sm", L("Restore", "Wiederherstellen")), no = el("button", "btn btn-sm", L("Discard", "Verwerfen"));
+      go.type = no.type = "button";
+      go.addEventListener("click", () => restoreDraft(d.key));
+      no.addEventListener("click", () => {
+        if (!no.classList.contains("btn-danger")) { no.classList.add("btn-danger"); no.textContent = L("Discard for good", "Endgültig verwerfen"); return; }
+        try { localStorage.removeItem(d.key); } catch (_) {}
+        row.remove(); renderDrafts();
+      });
+      row.append(go, no);
+    }
+    if (box.id === "fDraft") box.replaceChildren(row); else box.append(row);
+    box.hidden = false;
+  }
+  async function renderDrafts() {
+    const seq = ++draftSeq, list = canWrite ? await listDrafts() : [];
+    if (seq !== draftSeq) return;
+    const box = $("drafts"), sig = lang + JSON.stringify(list.map((d) => [d.key, d.at, !d.itemId || items.some((i) => i.id === d.itemId)]));
+    if (box.dataset.sig === sig) return;   // unchanged: keep the buttons as they are
+    box.dataset.sig = sig; box.replaceChildren(); box.hidden = true;
+    list.forEach((d) => {
+      const title = d.form.v.fTitle || L("(no subject)", "(ohne Betreff)");
+      const what = !d.itemId ? L("new item", "neuer Eintrag") : items.some((i) => i.id === d.itemId) ? L("item ", "Eintrag ") + (d.num || "") : L("item deleted meanwhile", "Eintrag inzwischen gelöscht");
+      draftRow(box, L("Unsaved draft of ", "Nicht gespeicherter Entwurf von ") + stamp(d.at) + ": " + title + " (" + what + ")", d);
+    });
+  }
+  // an item is opened that has an unsaved draft
+  async function draftHint(id) {
+    const cur = draft, d = (await listDrafts()).find((x) => x.itemId === id);
+    if (d && draft === cur) draftRow($("fDraft"), L("There is an unsaved draft of this item of ", "Zu diesem Eintrag gibt es einen nicht gespeicherten Entwurf von ") + stamp(d.at) + ".", d);
+  }
+  function restoreDraft(key) {
+    const d = readDraft(key);
+    if (!d || !canWrite) { renderDrafts(); return; }
+    if ($("dlg").open) saveDraft();   // input typed since then stays as a draft of its own
+    const it = d.itemId ? items.find((i) => i.id === d.itemId) : null, f = d.form;
+    openEditor(it ? it.id : null);
+    // go on with the same draft
+    endDraft();
+    draft = { key, itemId: it ? it.id : "", num: it ? it.num : 0, base: it ? d.base : 0, start: JSON.stringify(readForm()), last: "", release: null, freed: Promise.resolve() };
+    lockDraft(draft);
+    DRAFT_FIELDS.forEach((id) => {
+      const x = $(id), v = String(f.v[id] === undefined ? x.value : f.v[id]), old = x.value;
+      x.value = v;
+      if (x.tagName === "SELECT" && x.value !== v) x.value = old;   // a status, category or company that is gone meanwhile
+    });
+    $("fPrivate").checked = !!f.private; $("fOutlook").checked = !!f.outlook;
+    document.querySelector(`input[name="fBy"][value="${f.by === "nth" ? "nth" : "day"}"]`).checked = true;
+    setDays(Array.isArray(f.days) ? f.days : []);
+    $("fNotes").innerHTML = cleanHtml(f.html);
+    editAtts = (Array.isArray(f.atts) ? f.atts : []).map(cleanAtt).filter(Boolean);
+    renderAtts(); updateSched(); calState(it); renderAssignRecent();
+    let txt = L("Draft of ", "Entwurf von ") + stamp(d.at) + L(" restored. Nothing is saved until you click Save; Cancel discards the draft.", " wiederhergestellt. Gespeichert wird erst mit „Speichern“; „Abbrechen“ verwirft den Entwurf.");
+    if (d.itemId && !it) txt += L(" The item was deleted meanwhile, saving creates a new one.", " Der Eintrag wurde inzwischen gelöscht, beim Speichern entsteht ein neuer.");
+    else if (it && it.updatedAt !== d.base) txt += L(" Attention: the item was changed after you started (", " Achtung: Der Eintrag wurde seit Beginn Ihrer Bearbeitung geändert (") + stamp(it.updatedAt) + ", " + whoName((logs.filter((l) => l.itemId === it.id).sort((x, y) => y.at - x.at)[0] || {}).by) + L("). Saving replaces those changes with your draft.", "). Beim Speichern ersetzt Ihr Entwurf diese Änderungen.");
+    draftRow($("fDraft"), txt);
+    renderDrafts();
+  }
+  ["input", "change", "click", "keyup", "pointerup"].forEach((ev) => $("dlg").addEventListener(ev, touchDraft));
+  $("dlg").addEventListener("cancel", (e) => { if (e.target === $("dlg")) saveDraft(); });   // Esc keeps the draft
+  $("dlg").addEventListener("close", async () => { if ($("dlg").open) return; await endDraft(); renderDrafts(); });
+  addEventListener("pagehide", saveDraft);
+  document.addEventListener("visibilitychange", () => { if (document.hidden) saveDraft(); });
+  addEventListener("storage", (e) => { if (!e.key || e.key.startsWith(DRAFT_PRE)) renderDrafts(); });
 
   // ---------- notes editor: formatting, screenshots, attachments ----------
   const FORE = ["#0b2038", "#c0392b", "#c76a00", "#1f8a4c", "#0b7a74", "#2463c4", "#7b3fb5", "#5e7a92"];
@@ -2407,7 +2547,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
   }
   async function withUpload(fn) {
     pendingUploads++; $("saveBtn").disabled = true; $("saveBtn").textContent = L("Uploading…", "Lädt hoch…");
-    try { return await fn(); } finally { if (--pendingUploads === 0) { $("saveBtn").disabled = false; $("saveBtn").textContent = L("Save", "Speichern"); } }
+    try { return await fn(); } finally { touchDraft(); if (--pendingUploads === 0) { $("saveBtn").disabled = false; $("saveBtn").textContent = L("Save", "Speichern"); } }
   }
   function restoreRange() {
     const ed = $("fNotes"); ed.focus();
@@ -2570,7 +2710,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
       if (!changes.some((c) => c.field === "notes") && notesHtmlOf(prev) !== next.notesHtml)
         changes.push({ field: "notes", from: prev.notes, to: text + L(" (formatting or images changed)", " (Formatierung oder Bilder geändert)") });
     } else changes = Object.keys(FIELD).filter((k) => cmpNext[k] && k !== "notes").map((k) => ({ field: k, from: "", to: cmpNext[k] }));
-    if (prev && !changes.length) { $("dlg").close(); return; }
+    if (prev && !changes.length) { dropDraft(); $("dlg").close(); return; }
     const btn = $("saveBtn"); btn.disabled = true;
     try {
       // a new item takes the lowest free number (the server assigns its own in server mode)
@@ -2579,7 +2719,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
       rememberMails(assignList);
       const onlyStatus = prev && changes.length === 1 && changes[0].field === "status";
       await writeLog(prev ? (onlyStatus ? "status" : "updated") : "created", { id, title }, changes);
-      $("dlg").close();
+      dropDraft(); $("dlg").close();
       toast(prev ? L("Item " + title + " saved", "Eintrag " + title + " gespeichert") : L("Item " + title + " added", "Eintrag " + title + " angelegt"));
       if (!prev) fillNums();
     } catch (err) { $("fErr").textContent = errText(err); $("fErr").hidden = false; }
@@ -2615,7 +2755,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
     try {
       await store.removeItem(it.id);
       await writeLog("deleted", it, []);
-      $("dlg").close(); toast(L("Item " + it.title + " deleted", "Eintrag " + it.title + " gelöscht"));
+      dropDraft(); $("dlg").close(); toast(L("Item " + it.title + " deleted", "Eintrag " + it.title + " gelöscht"));
     } catch (err) { $("fErr").textContent = errText(err); $("fErr").hidden = false; }
     finally { b.disabled = false; }
   }
@@ -2919,7 +3059,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
     if (b.dataset.kind === "cell") setCellColor(b.dataset.color);
   });
 
-  $("cancelBtn").addEventListener("click", () => $("dlg").close());
+  $("cancelBtn").addEventListener("click", () => { dropDraft(); $("dlg").close(); });
   // the line under "Assigned to": what the Outlook job did with this item, or what it still needs
   function calState(it) {
     const box = $("fCalState"), c = it && it.cal, on = $("fOutlook").checked;
@@ -3215,7 +3355,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
     const headers = { "X-TrackerApp": "1" };
     if (body !== undefined && !isForm) headers["Content-Type"] = "application/json";
     const r = await fetch(path, { method, credentials: "same-origin", headers, body: body === undefined ? undefined : isForm ? body : JSON.stringify(body) });
-    if (r.status === 401) { location.href = "/auth/login?next=" + encodeURIComponent(location.pathname + location.search); throw { code: "signed_out" }; }
+    if (r.status === 401) { saveDraft(); location.href = "/auth/login?next=" + encodeURIComponent(location.pathname + location.search); throw { code: "signed_out" }; }
     const data = r.status === 204 ? null : await r.json().catch(() => null);
     if (!r.ok) throw { code: (data && data.code) || "http_" + r.status, message: (data && data.message) || "" };
     return data;

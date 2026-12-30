@@ -175,7 +175,7 @@ export function blobRoute(app) {
 // Files no item refers to any more (removed attachments, abandoned uploads) go after two days
 export async function removeOrphanFiles(log) {
   const r = await q(`delete from files f
-     where f.uploaded_at < now() - interval '2 days'
+     where f.uploaded_at < now() - interval '9 days'
        and not exists (select 1 from items i where i.attachments @> jsonb_build_array(jsonb_build_object('id', f.id)) or position(f.id in i.notes_html) > 0)
      returning id`);
   for (const { id } of r.rows) await fsp.rm(fileOf(id), { force: true });

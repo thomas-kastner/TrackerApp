@@ -67,6 +67,10 @@ Admins legen die Status unter Einstellungen → **Status** fest: Name (englisch 
 
 Jeder Eintrag hat eine eindeutige 5-stellige Nummer (10001–99999). Der Server vergibt sie beim Anlegen: immer die kleinste freie Nummer, Lücken durch gelöschte Einträge werden also zuerst wieder belegt. Beim Update auf diese Version werden vorhandene Einträge einmalig in der Reihenfolge ihres Anlegens durchnummeriert. Beim Import bleibt eine Nummer aus der Exportdatei erhalten, wenn sie noch frei ist; sonst bekommt der Eintrag die nächste freie.
 
+## Entwürfe
+
+Während ein Eintrag angelegt oder bearbeitet wird, sichert die Seite die Eingaben etwa jede Sekunde als Entwurf im Browser (localStorage), auch vor der Weiterleitung zur Anmeldung. Nach Absturz, Neuanmeldung oder Esc bietet sie den Entwurf über der Übersicht und im Eintrag an (**Wiederherstellen** / **Verwerfen**). Speichern, Abbrechen und Löschen entfernen ihn, sonst verfällt er nach 7 Tagen. Entwürfe gelten nur für diesen Browser, liegen dort unverschlüsselt und werden nur der Person gezeigt, die sie geschrieben hat. Hochgeladene Dateien ohne Eintrag löscht der Server deshalb erst nach 9 Tagen.
+
 ## Jobs, Mail und Abfragen
 
 **Mailserver** (Einstellungen → **Mail**, nur Admins): SMTP-Server, Port, SSL, Benutzer, Kennwort und Absender. Das Kennwort wird mit AES-256-GCM verschlüsselt in der Datenbank gespeichert; der Schlüssel kommt aus `APP_SECRET` in `.env` (ohne `APP_SECRET` aus `OIDC_CLIENT_SECRET`). Wird `APP_SECRET` geändert, muss das Kennwort neu eingegeben werden. Ohne Eintrag hier gelten `SMTP_*` aus `.env`. Die Einstellungen gelten für Jobs und Erinnerungen; „Testmail senden“ prüft sie.
