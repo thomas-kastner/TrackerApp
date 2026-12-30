@@ -172,7 +172,7 @@ export function blobRoute(app) {
   });
 }
 
-// Files no item refers to any more (removed attachments, abandoned uploads) go after two days
+// Files no item refers to any more (removed attachments, abandoned uploads) go after nine days (drafts in the browser may still need them for seven)
 export async function removeOrphanFiles(log) {
   const r = await q(`delete from files f
      where f.uploaded_at < now() - interval '9 days'

@@ -142,6 +142,121 @@ docker compose start keycloak app
 
 Die Wiederherstellung einmal auf einer Test-VM ausprobieren.
 
+## Umzug auf einen anderen Server
+
+Zieht eine laufende Installation mit allen Daten um, z. B. vom Windows-PC mit Docker Desktop auf eine Linux-VM. Voraussetzungen des Servers: Ubuntu 24.04 LTS oder Debian 12, 2 vCPU, 4 GB RAM, 20 GB Platte. `tracker.example.com`, `user` und die Zeitangabe `2026-12-30_1410` sind Beispiele und durch eigene Werte zu ersetzen.
+
+### 1. Vorbereiten
+
+1. **Adresse:** DNS-Namen anlegen, der auf den Server zeigt; Ports 80 und 443 öffnen. Das HTTPS-Zertifikat holt Caddy selbst, wenn der Server aus dem Internet erreichbar ist. Rein interner Server: siehe Hinweise am Ende.
+2. **Azure:** In der App-Registrierung unter **Authentication** die Redirect-URI `https://tracker.example.com/api/mail/oauth/callback` ergänzen.
+3. **Admin-Konto:** Ein eigenes Konto anlegen, damit anmelden und es zum Admin machen. Testkonten in Keycloak deaktivieren, bevor der Server erreichbar ist.
+
+### 2. Server: Docker und Projekt holen
+
+```
+curl -fsSL https://get.docker.com | sudo sh
+sudo usermod -aG docker $USER
+```
+
+Abmelden und wieder anmelden, dann:
+
+```
+git clone -b server https://github.com/thomas-kastner/TrackerApp.git ~/TrackerApp
+```
+
+### 3. Alter Rechner: anhalten, sichern, kopieren
+
+Vorher offene Einträge speichern, denn Entwürfe im Browser ziehen nicht mit um. Im Projektordner (PowerShell):
+
+```
+docker compose stop app caddy
+docker compose exec backup /bin/sh /backup.sh now
+scp -r backups .env user@tracker.example.com:~/TrackerApp/
+```
+
+Die Ausgabe des Backups nennt die Zeitangabe für Schritt 5, z. B. `2026-12-30_1410`.
+
+**Achtung:** Die App auf dem alten Rechner danach nicht mehr starten, sonst laufen Mail-Jobs und Outlook-Abgleich doppelt.
+
+### 4. Server: Adresse eintragen
+
+```
+cd ~/TrackerApp && chmod 600 .env && nano .env
+```
+
+Nur diese Zeilen ändern:
+
+```
+SITE_ADDRESS=tracker.example.com
+PUBLIC_URL=https://tracker.example.com
+HTTP_PORT=80
+HTTPS_PORT=443
+```
+
+**Achtung:** Alle Passwörter und `APP_SECRET` gleich lassen, sonst funktionieren die Keycloak-Anmeldung oder die gespeicherte Mail-Verbindung nicht mehr.
+
+### 5. Server: Daten einspielen
+
+```
+TS=2026-12-30_1410
+docker compose up -d --wait db
+docker compose exec -T db pg_restore -U trackerapp -d trackerapp --clean --if-exists < backups/trackerapp_$TS.dump
+docker compose exec -T db pg_restore -U trackerapp -d keycloak --clean --if-exists < backups/keycloak_$TS.dump
+docker compose build app
+docker compose run --rm --no-deps -v "$PWD/backups:/b:ro" --entrypoint sh app -c "cd /data && tar -xzf /b/files_$TS.tar.gz"
+```
+
+### 6. Server: neue Adresse in Keycloak
+
+Ohne diesen Schritt scheitert die Anmeldung, weil Keycloak noch die alte Adresse erwartet. Bei `old` steht die bisherige `PUBLIC_URL`.
+
+```
+docker compose exec -T db psql -U trackerapp -d keycloak -v old=http://localhost:8088 -v new=https://tracker.example.com <<'EOF'
+update redirect_uris set value = replace(value, :'old', :'new') where value like :'old' || '%';
+update web_origins set value = replace(value, :'old', :'new') where value like :'old' || '%';
+update client set root_url = replace(root_url, :'old', :'new') where root_url like :'old' || '%';
+update client_attributes set value = replace(value, :'old', :'new') where value like :'old' || '%';
+EOF
+```
+
+Es muss viermal `UPDATE 1` erscheinen.
+
+### 7. Starten und prüfen
+
+```
+docker compose up -d
+docker compose ps
+```
+
+1. `app`, `db` und `keycloak` stehen auf „healthy“.
+2. Die Anmeldung unter der neuen Adresse klappt; Einträge und Anhänge sind da.
+3. Unter **Einstellungen → Mail** funktioniert die Testmail. Falls nicht, Microsoft dort neu verbinden.
+
+### 8. Zurück zum alten Rechner
+
+Zuerst auf dem Server:
+
+```
+docker compose stop
+```
+
+Dann auf dem alten Rechner:
+
+```
+docker compose start app caddy
+```
+
+Die alte Installation ein bis zwei Wochen behalten. Dort **nie** `docker compose down -v` verwenden, das löscht die Daten.
+
+### Hinweise zum Umzug
+
+- **Nur intern erreichbar:** Im `Caddyfile` direkt nach der Zeile `{$SITE_ADDRESS::80} {` die Zeile `tls internal` ergänzen. Browser warnen, bis das Caddy-Stammzertifikat auf den PCs installiert ist.
+- **Keycloak-Verwaltung:** Nur aus privaten Netzen erreichbar; andere Netze bei `ADMIN_ALLOW` in der `.env` eintragen.
+- **Alte Outlook-Termine:** Ihr Link zeigt auf die alte Adresse, bis der jeweilige Eintrag geändert wird.
+- **Backups:** `backups` und `.env` zusätzlich außerhalb des Servers sichern.
+- **Stand der Prüfung (30.12.2026):** In einer temporären Kopie geprobt sind das Einspielen von Datenbanken und Anhängen und der Adresswechsel in Keycloak. Nicht geprobt sind ein echter Linux-Server, das HTTPS-Zertifikat, der vollständige App-Start dort und die Microsoft-Verbindung.
+
 ## Updates
 
 ```sh
