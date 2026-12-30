@@ -2,6 +2,7 @@
 import { config } from "./config.js";
 import { q, tx, notify, pool } from "./db.js";
 import { accountUrl, usersUrl } from "./auth.js";
+import { accountRoutes } from "./accounts.js";
 import { cleanNotesHtml } from "./sanitize.js";
 import { cleanRep, DATE_RE, TIME_RE } from "./schedule.js";
 import { eventsRoute, closeUser } from "./events.js";
@@ -114,6 +115,7 @@ export async function apiRoutes(app) {
   eventsRoute(app);
   await filesRoutes(app, { requireRole });
   await jobsRoutes(app, { requireRole });
+  await accountRoutes(app, { requireRole });
 
   app.get("/session", async (req) => ({
     user: { id: req.user.id, username: req.user.username, name: req.user.name, email: req.user.email, role: req.user.role },

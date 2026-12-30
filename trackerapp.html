@@ -182,6 +182,12 @@ section > h2 small { font-size: 0.8125rem; font-weight: 400; color: var(--muted)
 .st-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--tert); font-size: 0.8125rem; }
 .draft-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; padding: 8px 12px; border: 1px solid var(--line); border-left: 4px solid var(--teal); border-radius: var(--radius); background: var(--tert); font-size: 0.875rem; }
 .draft-row > span { flex: 1 1 16rem; min-width: 0; overflow-wrap: anywhere; }
+.ac-list li { flex-wrap: wrap; padding: 6px 0; border-bottom: 1px solid var(--line-soft); }
+.ac-list .ac-who { flex: 1 1 14rem; min-width: 0; overflow-wrap: anywhere; }
+.ac-list .ac-who small { display: block; color: var(--muted); }
+.ac-list .bad { color: var(--bad-fg); font-size: 0.8125rem; }
+.ac-form { display: grid; gap: 10px; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--tert); }
+.ac-form h3 { margin: 0; }
 .stwrap { position: relative; display: inline-flex; }
 .stwrap::after { content: "▾"; position: absolute; right: 0.5rem; top: 50%; transform: translateY(-52%); font-size: 0.7rem; pointer-events: none; color: inherit; }
 .stsel { appearance: none; -webkit-appearance: none; font-family: inherit; padding-right: 1.5rem; cursor: pointer; }
@@ -837,10 +843,33 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
     </div>
 
     <div class="tabpanel" data-panel="users" role="tabpanel" hidden>
-      <p class="hint" data-de="Konten und Passwörter verwaltet Keycloak, die Anmeldung der TrackerApp. Es öffnet sich in einem neuen Tab und verlangt ein Konto mit Keycloak-Adminrechten (KEYCLOAK_ADMIN aus der .env); Admin in der TrackerApp allein genügt dafür nicht.">Accounts and passwords are managed in Keycloak, the sign-in of TrackerApp. It opens in a new tab and needs an account with Keycloak admin rights (KEYCLOAK_ADMIN from .env); being an Admin in TrackerApp alone is not enough.</p>
-      <p><a class="btn btn-primary" id="kcUsers" target="_blank" rel="noopener" data-de="Benutzerverwaltung öffnen">Open user management</a>
-        <a class="btn" id="kcAddUser" target="_blank" rel="noopener" data-de="Neuen Benutzer anlegen">Create a new user</a></p>
-      <p class="hint" data-de="Startpasswort setzen: Benutzer öffnen → Credentials → Set password (mindestens 12 Zeichen, „Temporary“ eingeschaltet lassen). Nach der ersten Anmeldung erscheint die Person im Bereich Benutzer auf der Startseite; dort vergeben Admins die Rolle.">Set the first password: open the user → Credentials → Set password (at least 12 characters, leave “Temporary” on). After the first sign-in the person appears in the Users section of the start page, where Admins set the role.</p>
+      <p class="hint" data-de="Anmeldekonten der TrackerApp. Neue Benutzer brauchen ein Startpasswort, das sie bei der ersten Anmeldung ändern. Neue und geänderte Mailadressen müssen über einen Link in einer Mail bestätigt werden, vorher ist keine Anmeldung möglich.">Sign-in accounts of TrackerApp. New users need a first password, which they change at their first sign-in. New and changed mail addresses must be confirmed through a link in a mail; signing in is not possible before that.</p>
+      <p class="err" id="acMail" hidden></p>
+      <ul class="cfg-list ac-list" id="acList"></ul>
+      <form id="acForm" class="ac-form" autocomplete="off" novalidate hidden>
+        <h3 id="acTitle"></h3>
+        <div class="grid2">
+          <div class="field"><label for="acUser" data-de="Benutzername *">User name *</label><input id="acUser" maxlength="100" autocomplete="off" spellcheck="false" autocapitalize="none"></div>
+          <div class="field"><label for="acEmail" data-de="E-Mail *">Mail address *</label><input id="acEmail" type="email" maxlength="320" autocomplete="off"></div>
+          <div class="field"><label for="acFirst" data-de="Vorname *">First name *</label><input id="acFirst" maxlength="100" autocomplete="off"></div>
+          <div class="field"><label for="acLast" data-de="Nachname *">Last name *</label><input id="acLast" maxlength="100" autocomplete="off"></div>
+          <div class="field"><label for="acPass" id="acPassLbl"></label><input id="acPass" type="password" maxlength="200" autocomplete="new-password"></div>
+          <div class="checks">
+            <label class="check"><input type="checkbox" id="acShow"> <span data-de="Passwort anzeigen">Show the password</span></label>
+            <label class="check" id="acMfaRow"><input type="checkbox" id="acMfa"> <span data-de="Authenticator-App (MFA) bei der ersten Anmeldung verlangen">Require an authenticator app (MFA) at the first sign-in</span></label>
+          </div>
+        </div>
+        <p class="hint" id="acNeed" role="status"></p>
+        <p class="err" id="acErr" hidden></p>
+        <div class="cfg-add">
+          <button class="btn btn-primary btn-sm" id="acSave" type="submit" disabled data-de="Speichern">Save</button>
+          <button class="btn btn-sm" id="acCancel" type="button" data-de="Abbrechen">Cancel</button>
+        </div>
+      </form>
+      <p><button class="btn btn-primary btn-sm" id="acNew" type="button" data-de="Neuer Benutzer">New user</button></p>
+      <p class="hint"><span data-de="Rollen vergeben Admins im Bereich Benutzer auf der Startseite, sobald sich die Person einmal angemeldet hat. Für Sonderfälle:">Admins set roles in the Users section of the start page once the person has signed in. For special cases:</span>
+        <a id="kcUsers" target="_blank" rel="noopener" data-de="Keycloak-Verwaltung öffnen">open the Keycloak administration</a>
+        <span data-de="(eigenes Admin-Konto; dort gelten die Pflichtfelder von hier nicht)">(separate admin account; the required fields from here don't apply there)</span></p>
     </div>
 
     <div class="tabpanel" data-panel="jobs" role="tabpanel" hidden>
@@ -1861,6 +1890,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
   function openSettings(tab) {
     toggleAcct(false);
     if (tab) setTab = tab;
+    acData = null; closeAccount();
     renderSettings(); $("setDlg").showModal();
   }
   function renderSettings() {
@@ -1869,10 +1899,11 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
     document.querySelector('#setDlg .tab[data-tab="filetypes"]').hidden = !(srvMode && isAdmin());
     document.querySelector('#setDlg .tab[data-tab="users"]').hidden = !(srvMode && isAdmin());
     const kc = (srvSession && srvSession.usersUrl) || "";
-    if (kc) { $("kcUsers").href = kc; $("kcAddUser").href = kc + "/add-user"; }
+    if (kc) $("kcUsers").href = kc;
     if ((setTab === "jobs" && !srvMode) || ((setTab === "users" || setTab === "mail" || setTab === "filetypes") && !(srvMode && isAdmin()))) setTab = "display";
     document.querySelectorAll("#setDlg .tab").forEach((t) => t.setAttribute("aria-selected", String(t.dataset.tab === setTab)));
     document.querySelectorAll("#setDlg .tabpanel").forEach((p) => { p.hidden = p.dataset.panel !== setTab; });
+    if (setTab === "users") { if (acData) renderAccounts(); else loadAccounts(); }
     const d = prefs.display || {};
     $("setTheme").value = d.theme || "system";
     $("setDefSort").value = okVal("setDefSort", d.defSort) ? d.defSort : "due";
@@ -3462,7 +3493,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
 
   // ---------- query bar, Settings → Jobs and → Mail (server mode only) ----------
   // The query bar filters the list with the filter language (or JavaScript for Admins); the server evaluates it.
-  let queryIds = null, queryOn = null, jobsData = null, jobEdit = null, jobRunsOpen = null, runsArmed = null, jobArmed = null, mailData = null, mailDirty = false, ftData = null;
+  let queryIds = null, queryOn = null, jobsData = null, jobEdit = null, jobRunsOpen = null, runsArmed = null, jobArmed = null, mailData = null, mailDirty = false, ftData = null, acData = null, acEdit = null, acBusy = false;
   const fmtWhen = (t) => (t ? new Date(t).toLocaleString(lang === "de" ? "de-DE" : "en-GB", { weekday: "short", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "–");
   const apiMsg = (e) => (e && e.message) || (e && e.code) || L("Something went wrong", "Etwas ist schiefgegangen");
   const QUERY_HELP_EN = `Conditions, combined with and / or / not and brackets:
@@ -3913,6 +3944,85 @@ return items.filter(i => i.overdue && i.prioRank <= 2)
     }
   }
   $("ftSave").addEventListener("click", saveFileTypes);
+
+  // ----- Settings → Users (Admins): sign-in accounts in Keycloak -----
+  async function loadAccounts() {
+    if (acBusy || !srvMode || !isAdmin()) return;
+    acBusy = true;
+    if (!acData) $("acList").replaceChildren(el("li", "hint", L("Loading…", "Lädt…")));
+    try { acData = await api("GET", "/api/accounts"); renderAccounts(); }
+    catch (e) { $("acList").replaceChildren(el("li", "err", acMsg(e))); }
+    finally { acBusy = false; }
+  }
+  const acMsg = (e) => ({
+    kc_setup: L("Keycloak is not set up for this yet. Run once on the server: docker compose exec keycloak /bin/bash /setup.sh", "Keycloak ist dafür noch nicht eingerichtet. Einmalig auf dem Server ausführen: docker compose exec keycloak /bin/bash /setup.sh"),
+    kc_down: L("Keycloak does not answer. Try again in a moment.", "Keycloak antwortet nicht. Bitte gleich noch einmal versuchen."),
+    username_used: L("This user name already exists.", "Diesen Benutzernamen gibt es schon."),
+    email_used: L("Another account already uses this mail address.", "Diese Mailadresse hat schon ein anderes Konto."),
+    bad_password: L("Keycloak refused the password: at least 12 characters, not the user name or mail address, none of the last 3.", "Keycloak hat das Passwort abgelehnt: mindestens 12 Zeichen, nicht Benutzername oder Mailadresse, keines der letzten 3."),
+    password_missing: L("Enter a first password.", "Bitte ein Startpasswort eingeben."),
+    bad_username: L("User name: letters, digits and . _ @ - only.", "Benutzername: nur Buchstaben, Ziffern und . _ @ -"),
+    bad_email: L("Enter a valid mail address.", "Bitte eine gültige Mailadresse eingeben."),
+  }[e && e.code] || apiMsg(e));
+  function renderAccounts() {
+    if (!acData) return;
+    const none = mailData && mailData.source === "none";
+    $("acMail").hidden = !none;
+    $("acMail").textContent = none ? L("No mail server set up (Settings → Mail): new users can't confirm their address and can't sign in.", "Kein Mailserver eingerichtet (Einstellungen → Mail): Neue Benutzer können ihre Adresse nicht bestätigen und sich nicht anmelden.") : "";
+    $("acList").replaceChildren(...acData.list.map((a) => {
+      const li = el("li"), who = el("span", "ac-who", a.username), b = el("button", "btn btn-sm", L("Edit", "Bearbeiten"));
+      who.append(el("small", null, [[a.firstName, a.lastName].filter(Boolean).join(" "), a.email].filter(Boolean).join(" · ")));
+      li.append(who);
+      const bad = [!a.enabled && L("disabled", "deaktiviert"), !a.hasPassword && L("no password", "kein Passwort"), !a.verified && L("mail not confirmed", "Mail nicht bestätigt")].filter(Boolean);
+      if (bad.length) li.append(el("span", "bad", bad.join(", ")));
+      b.type = "button"; b.addEventListener("click", () => openAccount(a)); li.append(b);
+      return li;
+    }));
+  }
+  function openAccount(a) {
+    acEdit = a || null;
+    $("acTitle").textContent = a ? L("Edit user ", "Benutzer bearbeiten: ") + a.username : L("New user", "Neuer Benutzer");
+    $("acUser").value = a ? a.username : ""; $("acUser").disabled = !!a;
+    $("acEmail").value = a ? a.email : ""; $("acFirst").value = a ? a.firstName : ""; $("acLast").value = a ? a.lastName : "";
+    $("acPass").value = ""; $("acPass").type = "password"; $("acShow").checked = $("acMfa").checked = false;
+    $("acPassLbl").textContent = a && a.hasPassword ? L("New first password (empty = unchanged)", "Neues Startpasswort (leer = unverändert)") : L("First password *", "Startpasswort *");
+    $("acMfaRow").hidden = !!a;
+    $("acErr").hidden = true; $("acForm").hidden = false; $("acNew").hidden = true;
+    checkAccount();
+    $(a ? "acEmail" : "acUser").focus();
+  }
+  function closeAccount() { acEdit = null; $("acForm").hidden = true; $("acNew").hidden = false; $("acPass").value = ""; }
+  // Save stays off until everything required is there, the first password included
+  function checkAccount() {
+    const v = (id) => $(id).value.trim(), u = v("acUser").toLowerCase(), m = v("acEmail").toLowerCase(), p = $("acPass").value, need = [];
+    if (!acEdit && !/^[a-z0-9][a-z0-9._@-]{1,99}$/.test(u)) need.push(L("user name (letters, digits, . _ @ -)", "Benutzername (Buchstaben, Ziffern, . _ @ -)"));
+    if (!MAIL_RE.test(m)) need.push(L("mail address", "Mailadresse"));
+    if (!v("acFirst")) need.push(L("first name", "Vorname"));
+    if (!v("acLast")) need.push(L("last name", "Nachname"));
+    if (p ? p.length < 12 || p.toLowerCase() === u || p.toLowerCase() === m : !(acEdit && acEdit.hasPassword)) need.push(L("first password (at least 12 characters, not the user name or mail address)", "Startpasswort (mindestens 12 Zeichen, nicht Benutzername oder Mailadresse)"));
+    $("acSave").disabled = need.length > 0;
+    const newMail = acEdit && m !== acEdit.email.toLowerCase();
+    $("acNeed").textContent = need.length ? L("Still missing: ", "Es fehlt noch: ") + need.join(", ")
+      : !acEdit ? L("At the first sign-in the person sets an own password and then gets a mail to confirm the address (link valid for 60 minutes).", "Bei der ersten Anmeldung vergibt die Person ein eigenes Passwort und bekommt danach eine Mail zum Bestätigen der Adresse (Link 60 Minuten gültig).")
+      : newMail || p ? L("Saving signs the person out everywhere.", "Beim Speichern wird die Person überall abgemeldet.") + (newMail ? L(" The new address must be confirmed at the next sign-in.", " Die neue Adresse muss bei der nächsten Anmeldung bestätigt werden.") : "") : "";
+    return !need.length;
+  }
+  async function saveAccount(e) {
+    e.preventDefault();
+    if (!checkAccount()) return;
+    $("acErr").hidden = true; $("acSave").disabled = true;
+    const body = { username: $("acUser").value, email: $("acEmail").value, firstName: $("acFirst").value, lastName: $("acLast").value, password: $("acPass").value, mfa: $("acMfa").checked };
+    try {
+      if (acEdit) await api("PUT", "/api/accounts/" + encodeURIComponent(acEdit.id), body); else await api("POST", "/api/accounts", body);
+      toast(acEdit ? L("User saved", "Benutzer gespeichert") : L("User created", "Benutzer angelegt"));
+      closeAccount(); await loadAccounts();
+    } catch (x) { $("acErr").textContent = acMsg(x); $("acErr").hidden = false; checkAccount(); }
+  }
+  $("acForm").addEventListener("submit", saveAccount);
+  $("acForm").addEventListener("input", checkAccount);
+  $("acShow").addEventListener("change", () => { $("acPass").type = $("acShow").checked ? "text" : "password"; });
+  $("acNew").addEventListener("click", () => openAccount(null));
+  $("acCancel").addEventListener("click", closeAccount);
   $("ftDefaults").addEventListener("click", () => { if (ftData) renderFileTypes(ftData.catalog.filter((t) => t.default).map((t) => t.ext), []); });
 
   $("jSave").addEventListener("click", saveJob);

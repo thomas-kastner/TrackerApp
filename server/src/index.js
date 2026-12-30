@@ -11,6 +11,7 @@ import { blobRoute } from "./files.js";
 import { broadcast } from "./events.js";
 import { pageRoutes } from "./page.js";
 import { startJobs } from "./jobs.js";
+import { startRelay } from "./mailrelay.js";
 
 const app = Fastify({ logger: { level: config.logLevel }, trustProxy: true, bodyLimit: 2 * 1048576 });
 
@@ -44,6 +45,7 @@ app.register(async (scope) => {
 
 listen(broadcast, app.log);
 startJobs(app.log);
+startRelay(app.log);
 
 const stop = async () => { await app.close().catch(() => {}); await pool.end().catch(() => {}); process.exit(0); };
 process.on("SIGTERM", stop);

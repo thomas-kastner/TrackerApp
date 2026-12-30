@@ -97,6 +97,7 @@ services:
       TRACKERAPP_PUBLIC_URL: ${PUBLIC_URL}
     volumes:
       - ./keycloak/import:/opt/keycloak/data/import:ro
+      - ./keycloak/setup.sh:/setup.sh:ro
     healthcheck:
       test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /kc/health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -q UP <&3"]
       interval: 15s

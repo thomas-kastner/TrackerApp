@@ -26,6 +26,7 @@
     "nodemailer": "^6.10.0",
     "pg": "^8.13.1",
     "quickjs-emscripten": "^0.31.0",
-    "sanitize-html": "^2.14.0"
+    "sanitize-html": "^2.14.0",
+    "smtp-server": "^3.13.6"
   }
 }

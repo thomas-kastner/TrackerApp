@@ -41,15 +41,28 @@ Der erste Start dauert 1–2 Minuten: Keycloak legt das Realm `trackerapp` an, d
 
 ## Benutzer anlegen
 
-Abkürzung für Admins: TrackerApp → Einstellungen → **Benutzer** öffnet die Benutzerliste in Keycloak direkt. Auch dort gilt die Anmeldung aus Schritt 1.
+1. TrackerApp → Einstellungen → **Benutzer** → **Neuer Benutzer** (nur Admins). Benutzername, E-Mail, Vor- und Nachname und ein **Startpasswort** sind Pflicht; vorher lässt sich nicht speichern. Auf Wunsch wird die Authenticator-App (MFA) gleich verlangt.
+2. Startpasswort der Person mitteilen. Bei der ersten Anmeldung vergibt sie ein eigenes Passwort und bekommt eine Mail zum **Bestätigen der Adresse** (Link 60 Minuten gültig). Ohne Bestätigung ist keine Anmeldung möglich.
+3. Danach erscheint sie im Bereich **Benutzer** der Startseite. Rollen vergeben Admins dort: **Admin**, **Mitglied**, **Nur lesen**. Neue Personen bekommen `DEFAULT_ROLE` (Standard: Mitglied). Die Person aus `BOOTSTRAP_ADMIN` wird bei ihrer ersten Anmeldung Admin.
+4. **Bearbeiten** ändert Name, E-Mail und Passwort. Eine geänderte Adresse muss neu bestätigt werden; dabei und bei einem neuen Startpasswort wird die Person überall abgemeldet.
+5. **Entfernen** im Bereich Benutzer sperrt den Zugang sofort (laufende Sitzungen enden). Das Konto in Keycloak bleibt bestehen und kann dort zusätzlich deaktiviert werden.
 
-1. Keycloak-Administration öffnen: `https://<host>/kc/admin/` (nur aus den Netzen in `ADMIN_ALLOW`, Standard: private Netze; sonst per SSH-Tunnel). Anmeldung mit `KEYCLOAK_ADMIN` / `KEYCLOAK_ADMIN_PASSWORD`.
-2. Realm **trackerapp** wählen → **Users** → **Add user**: Benutzername, Name, E-Mail → **Credentials** → Passwort setzen (Haken bei „Temporary“, dann muss die Person es bei der ersten Anmeldung ändern).
-3. Die Person meldet sich unter `https://<host>/` an und erscheint danach in der TrackerApp im Bereich **Benutzer**.
-4. Rollen vergeben Admins in der TrackerApp: **Admin**, **Mitglied**, **Nur lesen**. Neue Personen bekommen `DEFAULT_ROLE` (Standard: Mitglied). Die Person aus `BOOTSTRAP_ADMIN` wird bei ihrer ersten Anmeldung Admin.
-5. **Entfernen** in der TrackerApp sperrt den Zugang sofort (laufende Sitzungen enden). Das Konto in Keycloak bleibt bestehen und kann dort zusätzlich deaktiviert werden.
+**Erstes Konto einer neuen Installation:** Keycloak-Administration unter `https://<host>/kc/admin/` öffnen (nur aus den Netzen in `ADMIN_ALLOW`, Standard: private Netze; sonst per SSH-Tunnel), Anmeldung mit `KEYCLOAK_ADMIN` / `KEYCLOAK_ADMIN_PASSWORD`, Realm **trackerapp** → **Users** → **Add user**: Benutzername wie `BOOTSTRAP_ADMIN`, „Email verified“ einschalten (es gibt noch keinen Mailserver), dann **Credentials** → Passwort setzen. In der Keycloak-Oberfläche selbst gelten Pflicht-Passwort und erneute Bestätigung nach einer Adressänderung nicht; dort „Email verified“ bei einer Änderung von Hand ausschalten.
 
 Selbstregistrierung ist aus. Passwortregel: mindestens 12 Zeichen, nicht der Benutzername oder die E-Mail, keine der letzten 3. Nach 5 Fehlversuchen wird das Konto zeitweise gesperrt.
+
+### Mails von Keycloak
+
+Bestätigungsmails und „Passwort vergessen“ gibt Keycloak im Docker-Netz an die TrackerApp weiter (`app:2525`, nicht nach außen erreichbar, mit Anmeldung). Sie gehen über den Mailserver aus Einstellungen → **Mail** hinaus, auch mit OAuth2 (Outlook.com). Fehler stehen in `docker compose logs app` („sign-in mail failed“).
+
+**Bestehende Installation** nach dem Update einmal einrichten (neue Installationen haben alles aus dem Realm-Import):
+
+```sh
+docker compose up -d --build
+docker compose exec keycloak /bin/bash /setup.sh
+```
+
+Das Skript trägt den Mailserver ein, macht die Bestätigung zur Pflicht und gibt dem Dienstkonto der TrackerApp die Rechte `manage-users` und `view-users` im Realm `trackerapp`.
 
 ## MFA (Authenticator-App)
 
