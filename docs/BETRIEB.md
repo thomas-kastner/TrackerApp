@@ -14,6 +14,7 @@ Browser ──HTTPS──> Caddy ──> app (Node.js, Port 3000) ──> Postgr
 | `keycloak` | Anmeldung mit Benutzer/Passwort, optional MFA per Authenticator-App (TOTP), Passwort vergessen |
 | `db` | PostgreSQL 17 mit zwei Datenbanken: `trackerapp` und `keycloak` |
 | `backup` | Täglicher Dump beider Datenbanken plus Archiv der Anhänge nach `./backups` |
+| `updater` | Aktualisiert Keycloak, wenn ein Admin es in der TrackerApp auslöst; ohne Netzwerk |
 | `clamav` (optional) | Virenscan aller Uploads |
 | `uptime-kuma` (optional) | Erreichbarkeits-Monitor |
 
@@ -275,10 +276,25 @@ Die alte Installation ein bis zwei Wochen behalten. Dort **nie** `docker compose
 ```sh
 git pull
 docker compose up -d --build      # Datenbank-Migrationen laufen beim Start automatisch
-docker compose pull db keycloak caddy && docker compose up -d   # Basis-Images aktualisieren
+docker compose pull db caddy && docker compose up -d   # Basis-Images aktualisieren (Keycloak: siehe unten)
 ```
 
 Mit GitHub Actions baut jeder Push auf `main` und jedes Tag `v*` ein Image `ghcr.io/thomas-kastner/trackerapp`. Statt zu bauen, kann der Server dieses Image nutzen: `TRACKERAPP_IMAGE=ghcr.io/thomas-kastner/trackerapp`, `TRACKERAPP_VERSION=1.0.0`, dann `docker compose pull app && docker compose up -d app`.
+
+### Keycloak aktualisieren
+
+Keycloak ist nicht auf eine Version festgelegt (`KEYCLOAK_VERSION=latest`). Ein Neustart allein ändert nichts; eine neue Version kommt nur, wenn ein Admin sie auslöst:
+
+1. Die TrackerApp sucht zweimal täglich nach neuen Versionen und zeigt sie Admins oben auf der Startseite an. Von Hand: Einstellungen → **Benutzer** → **Nach neuer Version suchen**.
+2. **Aktualisieren…** → **Upgrade starten**. Ablauf: Backup, Download, Neustart mit Datenumstellung, Einrichtungsskript, Prüfung von Anmeldung und Kontenverwaltung. Einige Minuten sind keine neuen Anmeldungen möglich; wer angemeldet ist, kann weiterarbeiten.
+3. Schlägt Neustart oder Prüfung fehl, werden alte Version und Datenbank von selbst wiederhergestellt. Änderungen an Konten zwischen Backup und Wiederherstellung (wenige Minuten) gehen dabei verloren.
+
+Die Prüfung deckt Anmeldeseite und Kontenverwaltung ab, nicht jede Funktion. Vor größeren Versionssprüngen „Was ist neu“ lesen.
+
+- **Auf einer Version bleiben:** `KEYCLOAK_VERSION=26.8.4` in `.env`, dann `docker compose up -d`. Der Hinweis entfällt. Nie eine ältere Version als die laufende eintragen, die Datenbank lässt sich nicht zurückstufen.
+- **Ohne TrackerApp:** Backup machen, dann `docker compose build --pull keycloak && docker compose up -d keycloak && docker compose exec keycloak /bin/bash /setup.sh`.
+- **Protokoll:** `docker compose logs updater`.
+- **Sicherheit:** Der Dienst `updater` hat Zugriff auf den Docker-Socket und damit volle Kontrolle über den Rechner. Er hat deshalb kein Netzwerk, nimmt von der TrackerApp nur das Signal „Upgrade“ entgegen und führt nur die festen Schritte in `updater/updater.sh` aus. Wer das nicht möchte: `docker compose stop updater`; die TrackerApp zeigt neue Versionen dann nur noch an.
 
 ## Optionale Dienste
 

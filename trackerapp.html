@@ -180,7 +180,7 @@ section > h2 small { font-size: 0.8125rem; font-weight: 400; color: var(--muted)
 .st-opts select, .st-opts input[type="text"] { font-size: 0.8125rem; padding: 0.2rem 0.4rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--card); color: var(--body); }
 .st-opts .n { margin-left: auto; color: var(--muted); }
 .st-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--tert); font-size: 0.8125rem; }
-.draft-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; padding: 8px 12px; border: 1px solid var(--line); border-left: 4px solid var(--teal); border-radius: var(--radius); background: var(--tert); font-size: 0.875rem; }
+.draft-row { max-width: calc(100vw - 4rem); display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; padding: 8px 12px; border: 1px solid var(--line); border-left: 4px solid var(--teal); border-radius: var(--radius); background: var(--tert); font-size: 0.875rem; }
 .draft-row > span { flex: 1 1 16rem; min-width: 0; overflow-wrap: anywhere; }
 .ac-list li { flex-wrap: wrap; padding: 6px 0; border-bottom: 1px solid var(--line-soft); }
 .ac-list .ac-who { flex: 1 1 14rem; min-width: 0; overflow-wrap: anywhere; }
@@ -548,6 +548,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
 
 <main>
   <div class="inner">
+    <div id="updates" role="status" hidden></div>
     <div id="drafts" role="status" hidden></div>
     <section aria-labelledby="ovH">
       <h2 id="ovH" data-de="Übersicht">Overview</h2>
@@ -870,6 +871,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
       <p class="hint"><span data-de="Rollen vergeben Admins im Bereich Benutzer auf der Startseite, sobald sich die Person einmal angemeldet hat. Für Sonderfälle:">Admins set roles in the Users section of the start page once the person has signed in. For special cases:</span>
         <a id="kcUsers" target="_blank" rel="noopener" data-de="Keycloak-Verwaltung öffnen">open the Keycloak administration</a>
         <span data-de="(eigenes Admin-Konto; dort gelten die Pflichtfelder von hier nicht)">(separate admin account; the required fields from here don't apply there)</span></p>
+      <p class="hint"><span id="kcVer"></span> <button class="btn btn-sm" id="kcCheck" type="button" data-de="Nach neuer Version suchen">Check for a new version</button></p>
     </div>
 
     <div class="tabpanel" data-panel="jobs" role="tabpanel" hidden>
@@ -3279,7 +3281,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
     setSync(syncMsg[0], syncMsg[1], syncMsg[2]);
     if (rerender === false) return;
     buildPalettes(); render();
-    if (srvMode) { renderQueryBar(); renderJobs(); }
+    if (srvMode) { renderQueryBar(); renderJobs(); renderUpdates(); }
     if ($("dlg").open) {
       const it = editingId ? items.find((x) => x.id === editingId) : null;
       $("dlgTitle").textContent = it ? (canWrite ? L("Edit item", "Eintrag bearbeiten") : L("Item", "Eintrag")) + (it.num ? " " + it.num : "") : L("New item", "Neuer Eintrag");
@@ -3457,6 +3459,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
     };
     try { await load(""); live(); } catch (_) { setSync("Can't reach the server", "Server nicht erreichbar", "warn"); }
     renderQueryBar(); loadJobs();
+    loadUpdates(); setInterval(() => { if (!updTimer) loadUpdates(); }, 6 * 3600e3);
     // Direct link to an item (from job mails and their Excel file): /trackerapp?item=10003 opens it
     const itemNum = new URLSearchParams(location.search).get("item");
     if (itemNum !== null) {
@@ -3493,7 +3496,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
 
   // ---------- query bar, Settings → Jobs and → Mail (server mode only) ----------
   // The query bar filters the list with the filter language (or JavaScript for Admins); the server evaluates it.
-  let queryIds = null, queryOn = null, jobsData = null, jobEdit = null, jobRunsOpen = null, runsArmed = null, jobArmed = null, mailData = null, mailDirty = false, ftData = null, acData = null, acEdit = null, acBusy = false;
+  let queryIds = null, queryOn = null, jobsData = null, jobEdit = null, jobRunsOpen = null, runsArmed = null, jobArmed = null, mailData = null, mailDirty = false, ftData = null, acData = null, acEdit = null, acBusy = false, updData = null, updTimer = 0, updWas = false;
   const fmtWhen = (t) => (t ? new Date(t).toLocaleString(lang === "de" ? "de-DE" : "en-GB", { weekday: "short", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "–");
   const apiMsg = (e) => (e && e.message) || (e && e.code) || L("Something went wrong", "Etwas ist schiefgegangen");
   const QUERY_HELP_EN = `Conditions, combined with and / or / not and brackets:
@@ -3944,6 +3947,62 @@ return items.filter(i => i.overdue && i.prioRank <= 2)
     }
   }
   $("ftSave").addEventListener("click", saveFileTypes);
+
+  // ----- new Keycloak versions (Admins): notice on the start page, upgrade on request -----
+  const UPD_LATER = "trackerapp.updLater", UPD_SEEN = "trackerapp.updSeen";
+  async function loadUpdates(refresh) {
+    clearTimeout(updTimer); updTimer = 0;
+    if (!srvMode || !isAdmin()) { $("updates").hidden = true; return; }
+    try { updData = await api("GET", "/api/updates" + (refresh ? "?refresh=1" : "")); } catch (_) { if (updWas) updTimer = setTimeout(loadUpdates, 4000); return; }
+    const busy = updData.requested || (updData.run && updData.run.state === "running");
+    if (updWas && !busy) acData = null;
+    updWas = busy;
+    if (busy) updTimer = setTimeout(loadUpdates, 3000);
+    renderUpdates();
+  }
+  function renderUpdates() {
+    const box = $("updates"), d = updData;
+    if (!d || !isAdmin()) { box.hidden = true; return; }
+    const up = d.current && d.latest && !d.available;
+    $("kcVer").textContent = "Keycloak " + (d.current || "?") + (d.pinned ? L(" (version fixed in .env)", " (Version in .env festgelegt)") : "") + " – " + (up ? L("up to date", "aktuell") : d.available ? L("new: ", "neu: ") + d.latest : L("newest version unknown (no connection?)", "neueste Version unbekannt (keine Verbindung?)")) + ".";
+    let later = {}, seen = ""; try { later = JSON.parse(localStorage.getItem(UPD_LATER) || "{}"); seen = localStorage.getItem(UPD_SEEN) || ""; } catch (_) {}
+    const row = (text, ...btns) => { const r = el("div", "draft-row"); r.append(el("span", null, text), ...btns); box.replaceChildren(r); box.hidden = false; };
+    const btn = (text, cls, fn) => { const b = el("button", "btn btn-sm" + (cls ? " " + cls : ""), text); b.type = "button"; b.addEventListener("click", fn); return b; };
+    const r = d.run, ver = r ? (r.from || "?") + (r.to ? " → " + r.to : "") : "";
+    if (updWas) {
+      const step = d.requested || !r ? "" : { backup: L("backup", "Backup"), download: L("downloading the new version", "neue Version wird geladen"), restart: L("Keycloak restarts and converts its data", "Keycloak startet neu und stellt seine Daten um"), check: L("checking sign-in and accounts", "Anmeldung und Konten werden geprüft"), rollback: L("something failed, the old version is being restored", "etwas ist fehlgeschlagen, die alte Version wird wiederhergestellt") }[r.step] || "";
+      row(L("Keycloak upgrade is running", "Keycloak-Upgrade läuft") + (step ? ": " + step : "") + L(" … Signing in is not possible for a few minutes; everyone signed in can keep working.", " … Neue Anmeldungen sind einige Minuten nicht möglich; wer angemeldet ist, kann weiterarbeiten."));
+      return;
+    }
+    if (r && r.state !== "running" && r.run && seen !== r.run && Date.now() / 1000 - r.at < 7 * 86400) {
+      const ok = btn("OK", "", () => { try { localStorage.setItem(UPD_SEEN, r.run); } catch (_) {} renderUpdates(); });
+      const txt = r.state === "done" ? (r.step === "same" ? L("Keycloak was already up to date (", "Keycloak war bereits aktuell (") + r.from + ")." : L("Keycloak was upgraded: ", "Keycloak wurde aktualisiert: ") + ver + "." + (r.message === "setup" ? L(" The setup script could not sign in as Keycloak admin; if something is missing, run it by hand (see the operations guide).", " Das Einrichtungsskript konnte sich nicht als Keycloak-Admin anmelden; falls etwas fehlt, von Hand ausführen (siehe Betriebsdoku).") : ""))
+        : r.state === "rolledback" ? L("The Keycloak upgrade failed (", "Das Keycloak-Upgrade ist fehlgeschlagen (") + ver + L("). The old version and its data were restored, everything works as before.", "). Die alte Version und ihre Daten sind wiederhergestellt, alles läuft wie vorher.")
+        : r.step === "rollback" ? L("The Keycloak upgrade failed and the old version could not be restored. Signing in may not work – don't sign out, and check on the server: docker compose logs updater keycloak", "Das Keycloak-Upgrade ist fehlgeschlagen und die alte Version konnte nicht wiederhergestellt werden. Anmelden geht eventuell nicht – bitte nicht abmelden und auf dem Server prüfen: docker compose logs updater keycloak")
+        : L("The Keycloak upgrade stopped before anything was changed", "Das Keycloak-Upgrade wurde abgebrochen, bevor etwas geändert wurde") + (r.step === "interrupted" ? L(" or was interrupted. Check on the server: docker compose ps", " oder unterbrochen. Bitte auf dem Server prüfen: docker compose ps") : r.step === "backup" ? L(" (backup failed).", " (Backup fehlgeschlagen).") : L(" (download failed).", " (Download fehlgeschlagen)."));
+      row(txt, ok); return;
+    }
+    if (!d.available || d.pinned || (later.v === d.latest && later.until > Date.now())) { box.hidden = true; return; }
+    const offer = () => {
+      const notes = el("a", null, L("What's new", "Was ist neu")); notes.href = "https://github.com/keycloak/keycloak/releases/tag/" + d.latest; notes.target = "_blank"; notes.rel = "noopener";
+      row(L("New Keycloak version ", "Neue Keycloak-Version ") + d.latest + L(" is available (installed: ", " ist verfügbar (installiert: ") + d.current + ")." + (d.updater ? "" : L(" The updater is not running on the server: docker compose up -d updater", " Der Updater läuft auf dem Server nicht: docker compose up -d updater")), notes,
+        ...(d.updater ? [btn(L("Upgrade…", "Aktualisieren…"), "btn-primary", confirmUpd)] : []),
+        btn(L("Remind me tomorrow", "Morgen erinnern"), "", () => { try { localStorage.setItem(UPD_LATER, JSON.stringify({ v: d.latest, until: Date.now() + 864e5 })); } catch (_) {} renderUpdates(); }));
+    };
+    const confirmUpd = () => row(L("Upgrade Keycloak from ", "Keycloak aktualisieren von ") + d.current + L(" to ", " auf ") + d.latest + L("? A backup is made first. Nobody can sign in for a few minutes; everyone signed in can keep working. If a check fails, the old version comes back by itself.", "? Zuerst wird ein Backup gemacht. Einige Minuten kann sich niemand anmelden; wer angemeldet ist, kann weiterarbeiten. Schlägt eine Prüfung fehl, kommt die alte Version von selbst zurück."),
+      btn(L("Start upgrade", "Upgrade starten"), "btn-primary", async (e) => {
+        e.target.disabled = true;
+        try { await api("POST", "/api/updates/keycloak"); updWas = true; } catch (x) { toast(apiMsg(x)); }
+        loadUpdates();
+      }), btn(L("Cancel", "Abbrechen"), "", offer));
+    offer();
+  }
+  $("kcCheck").addEventListener("click", async () => {
+    $("kcCheck").disabled = true;
+    try { localStorage.removeItem(UPD_LATER); } catch (_) {}
+    await loadUpdates(true); $("kcCheck").disabled = false;
+    if (updData && updData.available && !updData.pinned) toast(L("New version found – see the start page", "Neue Version gefunden – siehe Startseite"));
+  });
 
   // ----- Settings → Users (Admins): sign-in accounts in Keycloak -----
   async function loadAccounts() {

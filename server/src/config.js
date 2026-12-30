@@ -31,6 +31,8 @@ export const config = {
   smtp: env.SMTP_HOST
     ? { host: env.SMTP_HOST, port: num(env.SMTP_PORT, 587), secure: env.SMTP_SECURE === "true", user: env.SMTP_USER || "", pass: env.SMTP_PASS || "", from: env.SMTP_FROM || "" }
     : null,
+  updatesDir: env.UPDATES_DIR || "/updates",
+  keycloakVersion: env.KEYCLOAK_VERSION || "",
   relayPort: num(env.MAIL_RELAY_PORT, 2525),   // mails of Keycloak, inside the Docker network only (0 = off)
   reminderLeadMinutes: num(env.REMINDER_LEAD_MINUTES, 60),
   reminderMorningHour: num(env.REMINDER_MORNING_HOUR, 8),

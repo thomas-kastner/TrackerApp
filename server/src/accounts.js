@@ -16,10 +16,12 @@ const realmUrl = () => config.oidc.internalIssuer || config.oidc.issuer;
 let tok = null;
 async function token() {
   if (tok && tok.until > Date.now()) return tok.value;
-  const r = await fetch(realmUrl() + "/protocol/openid-connect/token", {
+  const ask = (scope) => fetch(realmUrl() + "/protocol/openid-connect/token", {
     method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, signal: AbortSignal.timeout(10000),
-    body: new URLSearchParams({ grant_type: "client_credentials", scope: "kc-admin-api", client_id: config.oidc.clientId, client_secret: config.oidc.clientSecret }),
+    body: new URLSearchParams({ grant_type: "client_credentials", ...scope, client_id: config.oidc.clientId, client_secret: config.oidc.clientSecret }),
   });
+  let r = await ask({ scope: "kc-admin-api" });   // required since Keycloak 26.8.2, unknown before
+  if (r.status === 400) r = await ask({});
   const d = await r.json().catch(() => ({}));
   if (!r.ok) throw err(503, "kc_setup", "Keycloak is not set up for this yet: run keycloak/setup.sh");
   tok = { value: d.access_token, until: Date.now() + (d.expires_in - 30) * 1000 };
