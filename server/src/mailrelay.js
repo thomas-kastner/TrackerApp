@@ -4,16 +4,17 @@
 import crypto from "node:crypto";
 import { SMTPServer } from "smtp-server";
 import { config } from "./config.js";
-import { transport } from "./mail.js";
+import { transport, tagged } from "./mail.js";
 
 export const RELAY_USER = "keycloak";
 const same = (a, b) => crypto.timingSafeEqual(crypto.createHash("sha256").update(String(a)).digest(), crypto.createHash("sha256").update(String(b)).digest());
 const refuse = (text) => Object.assign(new Error(text), { responseCode: 451 });
 
-// The sender must be the mailbox of the mail server, otherwise it refuses the mail
+// The sender must be the mailbox of the mail server, otherwise it refuses the mail; the subject gets the same start as all mails
 export function withSender(raw, from) {
   const text = raw.toString("latin1"), end = text.search(/\r?\n\r?\n/);
-  const head = (end < 0 ? text : text.slice(0, end)).replace(/^(from|sender|return-path):.*(\r?\n[ \t].*)*(\r?\n|$)/gim, "");
+  const head = (end < 0 ? text : text.slice(0, end)).replace(/^(from|sender|return-path):.*(\r?\n[ \t].*)*(\r?\n|$)/gim, "")
+    .replace(/^subject:[ \t]*(.*)$/im, (m, s) => "Subject: " + tagged(s));
   const name = /^[\x20-\x7e]*$/.test(from) ? from : from.replace(/^[^<]*/, "TrackerApp ");
   return Buffer.from(`From: ${name}\r\n${head}${end < 0 ? "" : text.slice(end)}`, "latin1");
 }

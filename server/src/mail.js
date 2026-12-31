@@ -214,6 +214,11 @@ export async function graphToken(kind = "calendar") {
   return tok.access_token;
 }
 
+// Every mail subject reads "[TrackerApp] - details"; a name already in front ("TrackerApp: ...") is not repeated.
+// Invitations (icalEvent) keep the plain title, because it becomes the title of the appointment.
+const TAG = "[TrackerApp] - ";
+export const tagged = (subject) => TAG + String(subject || "").replace(/^\s*(\[TrackerApp\]|TrackerApp(?=\s*[:–-]))\s*[:–-]?\s*/i, "");
+
 // A nodemailer transport for the current settings, or null when no mail server is set up
 export async function transport() {
   const s = await stored();
@@ -228,7 +233,7 @@ export async function transport() {
   }
   if (!o) return null;
   const t = nodemailer.createTransport({ host: o.host, port: o.port, secure: o.secure, auth, connectionTimeout: 15000, greetingTimeout: 15000, socketTimeout: 30000 });
-  return { send: (msg) => queued(() => sendWithRetry(t, { from: o.from, ...msg })), from: o.from };
+  return { send: (msg) => queued(() => sendWithRetry(t, { from: o.from, ...msg, ...(msg.icalEvent || msg.raw ? {} : { subject: tagged(msg.subject) }) })), from: o.from };
 }
 
 // One mail at a time: Outlook.com and others allow only few connections at once ("432 4.3.2 Concurrent

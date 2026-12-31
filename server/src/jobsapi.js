@@ -42,7 +42,7 @@ export async function jobsRoutes(app, { requireRole }) {
     const mail = await transport();
     if (!mail) throw err(409, "no_mail", "No mail server is set up");
     try {
-      await mail.send({ to, subject: "TrackerApp: Testmail / test mail", text: "Der Mailversand der TrackerApp funktioniert.\n\nMail from TrackerApp works." });
+      await mail.send({ to, subject: "Testmail / test mail", text: "Der Mailversand der TrackerApp funktioniert.\n\nMail from TrackerApp works." });
     } catch (e) { throw err(502, "mail_failed", String(e.message || e).slice(0, 300)); }
     return { ok: true, to };
   });
