@@ -86,6 +86,7 @@ export async function allowedTypes() {
 const startsWith = (buf, sig) => sig.every((b, i) => buf[i] === b);
 const err = (statusCode, code, message) => Object.assign(new Error(message || code), { statusCode, code });
 const fileOf = (id) => path.join(config.filesDir, id);
+export const readBlob = (id) => fsp.readFile(fileOf(id));
 
 // clamd INSTREAM protocol
 function clamScan(buf) {

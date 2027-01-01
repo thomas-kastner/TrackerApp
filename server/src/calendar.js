@@ -1,5 +1,5 @@
 // Outlook appointments: items with the Outlook box ticked become appointments in the Outlook calendar of the account
-// connected under Settings → Mail (Microsoft Graph). Addresses under "Assigned to" are invited as attendees; Outlook
+// connected under Settings → Mail (Microsoft Graph). Pictures in the notes and attached files go along as attachments. Addresses under "Assigned to" are invited as attendees; Outlook
 // sends their invitations, updates and cancellations itself. Only the Outlook sync job does this, never a save.
 //
 // A second Microsoft account can be connected there: items assigned to its address go to that account instead.
@@ -11,6 +11,7 @@ import { config } from "./config.js";
 import { q, pool, tx, notify } from "./db.js";
 import { itemOut } from "./api.js";
 import { loadStatuses, firstOpen } from "./statuses.js";
+import { readBlob } from "./files.js";
 import { nextDue, parseYmd, cleanRep, DATE_RE } from "./schedule.js";
 import { transport, graphToken, mailView, workInfo, setWorkOff, removeWork } from "./mail.js";
 
@@ -104,11 +105,38 @@ export function buildIcs(snap, { method, seq, organizer, attendees, lang }) {
 
 // ---------- sync ----------
 const recipientsOf = (assigned) => [...new Set(String(assigned || "").split(/[;,\s]+/).map((x) => x.trim().toLowerCase()).filter(Boolean))].sort();
-// The notes go into the appointment body. Pictures are left out: they need a TrackerApp sign-in to load.
+// The notes go into the appointment body, without pictures: they need a TrackerApp sign-in to load (they become attachments)
 const notesHtmlOf = (h) => String(h || "").replace(/<img\b[^>]*>/gi, "").slice(0, 60000);
 const snapshot = (it) => ({ id: it.id, num: it.num, title: it.title, due: it.due || "", dueTime: it.dueTime || "", rep: it.rep || null, private: !!it.private,
   notes: String(it.notes || "").slice(0, 8000), notesHtml: notesHtmlOf(it.notesHtml), created: it.createdAt });
 const htmlEsc = (t) => String(t).replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[ch]);
+// Where a picture was, the text names its attachment. The snapshot holds "[image: name]", written in the language of the sync
+const imageWord = (text, de) => text.replace(/\[image: /g, de ? "[Bild: " : "[Image: ");
+// The files of an item: pictures in the notes (in their order), then the attached ones; each name only once
+async function filesOf(it) {
+  const pics = [...String(it.notesHtml || "").matchAll(/<img\b[^>]*\bdata-asset="([a-f0-9]{32})"/g)].map((m) => m[1]);
+  const ids = [...new Set([...pics, ...(it.attachments || []).map((a) => a.id)])];
+  if (!ids.length) return [];
+  const known = new Map((await q("select id, name, mime, size from files where id = any($1)", [ids])).rows.map((r) => [r.id, r]));
+  const own = new Map((it.attachments || []).map((a) => [a.id, a.name])), used = new Set();
+  return ids.filter((id) => known.has(id)).map((id) => {
+    const r = known.get(id), full = String(own.get(id) || r.name || "file").slice(0, 200), dot = full.lastIndexOf(".");
+    let name = full;
+    for (let n = 2; used.has(name.toLowerCase()); n++) name = dot > 0 ? `${full.slice(0, dot)} (${n})${full.slice(dot)}` : `${full} (${n})`;
+    used.add(name.toLowerCase());
+    return { id, name, mime: r.mime, size: +r.size };
+  });
+}
+// Put the attachment names into the notes of a snapshot
+function namePictures(snap, it, files) {
+  const name = new Map(files.map((f) => [f.id, f.name])), pics = [...String(it.notesHtml || "").matchAll(/<img\b[^>]*>/gi)].map((m) => name.get((m[0].match(/data-asset="([a-f0-9]{32})"/) || [])[1]) || "");
+  const notes = String(it.notes || "");
+  let n = 0;
+  if ((notes.match(/\[image\]/g) || []).length === pics.length) snap.notes = notes.replace(/\[image\]/g, (m) => { const x = pics[n++]; return x ? `[image: ${x}]` : m; }).slice(0, 8000);
+  n = 0;
+  if (snap.notesHtml !== undefined) snap.notesHtml = String(it.notesHtml || "").replace(/<img\b[^>]*>/gi, () => { const x = pics[n++]; return x ? `<em>${htmlEsc(`[image: ${x}]`)}</em>` : ""; }).slice(0, 60000);
+  snap.files = files.map((f) => [f.id, f.name]);
+}
 // The body of the appointment: the item's notes (formatted), then the item number with its link
 function bodyOf(snap, de) {
   const link = `${config.publicUrl}/trackerapp?item=${snap.num}`;
@@ -119,7 +147,7 @@ function bodyOf(snap, de) {
   const html = `<!DOCTYPE html><html><head><meta charset="utf-8"></head><body style="font-family:Calibri,Arial,sans-serif;font-size:11pt">`
     + (inner ? `<div>${inner}</div><hr style="border:0;border-top:1px solid #ccc;margin:12px 0">` : "")
     + `<div style="color:#555">${htmlEsc(ref)}: <a href="${htmlEsc(link)}">${htmlEsc(link)}</a></div></body></html>`;
-  return { text, html };
+  return { text: imageWord(text, de), html: imageWord(html, de) };
 }
 const hashOf = (snap, to) => crypto.createHash("sha256").update(JSON.stringify({ ...snap, created: undefined, to })).digest("hex");
 
@@ -187,15 +215,41 @@ export function graphClient(account = "main") {
   async function request(method, path, body, kind) {
     const r = await fetch(GRAPH + path, {
       method, headers: { Authorization: "Bearer " + (await graphToken(kind, account)), ...(body ? { "Content-Type": "application/json" } : {}) },
-      body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(30000),
+      body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(path.includes("/attachments") ? 120000 : 30000),
     });
     if (r.status === 204) return null;
     const data = await r.json().catch(() => ({}));
     if (!r.ok) { const e = new Error(`Microsoft Graph ${r.status}: ${(data.error && (data.error.message || data.error.code)) || r.statusText}`.slice(0, 300)); e.status = r.status; throw e; }
     return data;
   }
+  const at = (kind, list, id) => (kind === "task" ? `/me/todo/lists/${encodeURIComponent(list)}/tasks/${encodeURIComponent(id)}` : `/me/events/${encodeURIComponent(id)}`) + "/attachments";
+  const scope = (kind) => (kind === "task" ? "tasks" : "calendar");
+  // up to 3 MB in one request, larger files in pieces (upload session)
+  async function attach(kind, list, id, f) {
+    const path = at(kind, list, id);
+    if (f.data.length < 3e6) return (await call("POST", path, { "@odata.type": kind === "task" ? "#microsoft.graph.taskFileAttachment" : "#microsoft.graph.fileAttachment", name: f.name, contentType: f.mime, contentBytes: f.data.toString("base64") }, scope(kind))).id;
+    const info = { attachmentType: "file", name: f.name, size: f.data.length };
+    const s = await call("POST", path + "/createUploadSession", kind === "task" ? { attachmentInfo: info } : { AttachmentItem: info }, scope(kind));
+    const url = new URL(s.uploadUrl + (kind === "task" ? "/content" : ""));
+    if (url.protocol !== "https:" || !/(^|\.)(microsoft\.com|office\.com|office365\.com|live\.com)$/.test(url.hostname)) throw mark(new Error("unexpected upload address " + url.hostname));
+    let loc = "";
+    for (let from = 0; from < f.data.length; from += 3145728) {
+      const part = f.data.subarray(from, from + 3145728);
+      const r = await fetch(url, { method: "PUT", body: part, signal: AbortSignal.timeout(120000), headers: { "Content-Type": "application/octet-stream", "Content-Range": `bytes ${from}-${from + part.length - 1}/${f.data.length}`,
+        // the address for appointments carries its own permission and must not get the token
+        ...(kind === "task" ? { Authorization: "Bearer " + (await ready(scope(kind))) } : {}) } });
+      if (!r.ok) { const e = new Error(`upload ${r.status} ${(await r.text().catch(() => "")).slice(0, 150)}`); e.status = r.status; throw mark(e); }
+      loc = r.headers.get("location") || loc;
+    }
+    const m = loc.match(/attachments(?:\('([^']+)'\)|\/([^/?]+))/i);
+    if (m) return decodeURIComponent(m[1] || m[2]);
+    const hit = ((await call("GET", path, null, scope(kind))).value || []).filter((x) => x.name === f.name).pop();
+    return hit ? hit.id : "";
+  }
+  const ready = (kind) => graphToken(kind, account).catch((e) => { throw mark(e); });   // is there access at all?
   return {
-    ready: (kind) => graphToken(kind, account).catch((e) => { throw mark(e); }),   // is there access at all?
+    attach, detach: (kind, list, id, att) => call("DELETE", at(kind, list, id) + "/" + encodeURIComponent(att), null, scope(kind)),
+    ready,
     create: (ev) => call("POST", "/me/events", ev),
     update: (id, ev) => call("PATCH", "/me/events/" + encodeURIComponent(id), ev),
     remove: (id) => call("DELETE", "/me/events/" + encodeURIComponent(id)),
@@ -246,7 +300,7 @@ export function occurrence(rep, last, ticked, now = new Date()) {
 }
 export function graphTask(t, lang) {
   const de = lang !== "en", link = `${config.publicUrl}/trackerapp?item=${t.num}`;
-  const notes = String(t.notes || "").trim();
+  const notes = imageWord(String(t.notes || ""), de).trim();
   const head = [t.due && t.dueTime ? (de ? "Uhrzeit: " : "Time: ") + t.dueTime : "", t.rep ? (de ? "Wiederkehrend: Nach dem Abhaken kommt die nächste Aufgabe." : "Repeating: the next task follows when this one is ticked off.") : ""].filter(Boolean).join("\n");
   const dates = {};
   if (t.due) {
@@ -388,10 +442,10 @@ async function syncRun({ lang = "de", graph, mail: givenMail, only, duration = D
     if (!mailT) return;
     await send(mailT, row.snapshot || snap, "CANCEL", row.seq + 1, rcpt, lang);
   };
-  const save = (id, f) => q(`insert into calendar_sync (item_id, seq, hash, recipients, snapshot, status, message, sent_at, event_id, kind, account) values ($1, $2, $3, $4, $5, $6, $7, now(), $8, $9, $10)
+  const save = (id, f) => q(`insert into calendar_sync (item_id, seq, hash, recipients, snapshot, status, message, sent_at, event_id, kind, account, files) values ($1, $2, $3, $4, $5, $6, $7, now(), $8, $9, $10, $11)
     on conflict (item_id) do update set seq = excluded.seq, hash = excluded.hash, recipients = excluded.recipients, snapshot = excluded.snapshot,
-      status = excluded.status, message = excluded.message, sent_at = now(), event_id = excluded.event_id, kind = excluded.kind, account = excluded.account`,
-    [id, f.seq, f.hash, f.to, f.snap ? JSON.stringify(f.snap) : null, f.status, f.message || "", f.eventId || null, f.kind || "event", f.account || "main"]);
+      status = excluded.status, message = excluded.message, sent_at = now(), event_id = excluded.event_id, kind = excluded.kind, account = excluded.account, files = excluded.files`,
+    [id, f.seq, f.hash, f.to, f.snap ? JSON.stringify(f.snap) : null, f.status, f.message || "", f.eventId || null, f.kind || "event", f.account || "main", JSON.stringify(f.files || {})]);
 
   const todoList = async (a) => (a.listId = a.listId || (await a.g.taskList(TASK_LIST)));
   // the task as it is in To Do now: one by one for a few items, the whole list once for a full run
@@ -408,6 +462,32 @@ async function syncRun({ lang = "de", graph, mail: givenMail, only, duration = D
     if (row.event_id && row.kind === "task") { try { await a.g.removeTask(await todoList(a), row.event_id); } catch (e) { if (unhandled(e)) throw e; } }
     else if (row.event_id) { try { await a.g.remove(row.event_id); } catch (e) { if (unhandled(e)) throw e; } }
     else await legacyCancel(row, snap);
+  };
+
+  // Bring the attachments of an appointment / task in line with the item's files. have: what is there already.
+  // A file Microsoft refuses for good is noted and not tried again until the item changes; other trouble stops here and is tried again.
+  const syncFiles = async (at, id, kind, objId, files, have) => {
+    const l = kind === "task" ? await todoList(at) : null, permanent = (e) => e.status >= 400 && e.status < 500 && ![401, 403, 408, 429].includes(e.status);
+    const note = () => q("update calendar_sync set files = $2, message = $3, status = 'sent' where item_id = $1", [id, JSON.stringify(have), files.filter((f) => have[f.id] && have[f.id].err).map((f) => `${f.name} (${have[f.id].err})`).join(", ").slice(0, 300)]);
+    for (const old of Object.keys(have)) {
+      if (files.some((f) => f.id === old && (have[old].err || f.name === have[old].name))) continue;   // renamed: sent again, so text and attachment match
+      if (have[old].id) { try { await at.g.detach(kind, l, objId, have[old].id); } catch (e) { if (!permanent(e)) throw e; } }
+      delete have[old]; await note();
+    }
+    for (const f of files) {
+      if (have[f.id]) continue;
+      if (kind === "task" && f.size > 25e6) { have[f.id] = { err: "max. 25 MB" }; await note(); continue; }
+      try {
+        let data = null;
+        try { data = await readBlob(f.id); } catch (_) { have[f.id] = { err: "file missing" }; }
+        if (data) have[f.id] = { id: await at.g.attach(kind, l, objId, { name: f.name, mime: f.mime, data }), name: f.name };
+      } catch (e) {
+        if (!permanent(e)) { e.message = `${f.name}: ${e.message}`; throw e; }
+        have[f.id] = { err: String(e.message || e).slice(0, 120) };
+      }
+      await note();
+    }
+    await note();
   };
 
   for (const id of ids) {
@@ -448,10 +528,17 @@ async function syncRun({ lang = "de", graph, mail: givenMail, only, duration = D
           }
           tsnap = taskSnap(it, isClosed, occ);
         }
+        const files = await filesOf(it);
+        if (files.length) namePictures(kind === "task" ? tsnap : snap, it, files);
         const h = kind === "task" ? crypto.createHash("sha256").update(JSON.stringify({ task: tsnap })).digest("hex")
           // the length only matters for appointments with a time: a new length updates those, not the all-day ones
           : hashOf(firstStart(snap).allDay || duration === 30 ? snap : { ...snap, duration }, to);
-        if (same && row.hash === h) { c.unchanged++; continue; }
+        const have = same && !nextTask ? { ...(row.files || {}) } : {};
+        if (same && row.hash === h) {
+          // the text is up to date; files may be missing after an interrupted upload
+          if (files.every((f) => have[f.id]) && Object.keys(have).every((x) => files.some((f) => f.id === x))) { c.unchanged++; continue; }
+          await syncFiles(at, id, kind, row.event_id, files, have); c.updated++; continue;
+        }
         if (live && !same && g.ready) await g.ready(kind === "task" ? "tasks" : "calendar");   // remove nothing before the new place is reachable
         if (live && !same) await drop(row, snap);   // other account, appointment ↔ task, or a mail invitation of the first version
         let objId = same && !nextTask ? row.event_id : null;   // the ticked task stays in To Do as done
@@ -460,13 +547,16 @@ async function syncRun({ lang = "de", graph, mail: givenMail, only, duration = D
         if (kind === "task") {
           const t = graphTask(tsnap, lang), l = await todoList(at);
           if (objId) { try { await g.updateTask(l, objId, t); } catch (e) { if (unhandled(e)) throw e; objId = null; } }
-          if (!objId) objId = (await g.createTask(l, t)).id;
+          if (!objId) { objId = (await g.createTask(l, t)).id; for (const x of Object.keys(have)) delete have[x]; }
         } else {
           const ev = graphEvent(snap, to, lang, duration);
           if (objId) { try { await g.update(objId, ev); } catch (e) { if (unhandled(e)) throw e; objId = null; } }   // deleted in Outlook: write it again
-          if (!objId) objId = (await g.create(ev)).id;
+          if (!objId) { objId = (await g.create(ev)).id; for (const x of Object.keys(have)) delete have[x]; }
         }
-        await save(id, { seq: row ? row.seq + 1 : 0, hash: h, to: kind === "task" ? [] : to, snap: kind === "task" ? { ...tsnap, ...(was ? { was } : {}) } : snap, status: "sent", eventId: objId, kind, account });
+        await save(id, { seq: row ? row.seq + 1 : 0, hash: h, to: kind === "task" ? [] : to, snap: kind === "task" ? { ...tsnap, ...(was ? { was } : {}) } : snap, status: "sent", eventId: objId, kind, account, files: have });
+        // refused files get another try now that the item changed
+        for (const x of Object.keys(have)) if (have[x].err) delete have[x];
+        if (files.length || Object.keys(have).length) await syncFiles(at, id, kind, objId, files, have);
         same || (row && row.status === "sent") ? c.updated++ : c.sent++;
       } else if (live) {
         await drop(row, snap);

@@ -3163,6 +3163,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
       else if (c && c.status === "sent") txt = L("In the Outlook calendar since ", "Im Outlook-Kalender seit ") + when(c.at) + to + L(". Changes go to Outlook when you save.", ". Änderungen gehen beim Speichern an Outlook.");
       else if (c && c.status === "cancelled" && !on) txt = L("Outlook appointment removed ", "Outlook-Termin entfernt am ") + when(c.at) + ".";
       else if (on) txt = L("Saved, this goes into the Outlook calendar within seconds; addresses under Assigned to are invited.", "Nach dem Speichern kommt der Termin in wenigen Sekunden in den Outlook-Kalender; Adressen unter „Zugewiesen an“ werden eingeladen.");
+      if (on && c && c.status === "sent" && c.message) { txt += L(" Not attached: ", " Nicht angehängt: ") + c.message + "."; bad = true; }
       if (on && txt && toWork && !bad && !txt.includes(acct)) txt += L(" Account: ", " Konto: ") + acct + ".";
     }
     box.textContent = txt; box.hidden = !txt; box.classList.toggle("bad", bad);
