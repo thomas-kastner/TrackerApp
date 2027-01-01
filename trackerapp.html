@@ -656,12 +656,11 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
       <div class="field"><label for="fPrio" data-de="Priorität">Priority</label>
         <select id="fPrio"><option value="asap">ASAP</option><option value="vhigh" data-de="Sehr hoch">Very high</option><option value="high" data-de="Hoch">High</option><option value="med" selected data-de="Mittel">Medium</option><option value="low" data-de="Niedrig">Low</option></select></div>
       <div class="field"><label for="fCat" data-de="Kategorie">Category</label><select id="fCat"><option value="">-</option></select></div>
-      <div class="field"><label for="fDueKind" data-de="Fälligkeit">Due</label>
+      <div class="field"><div class="assign-head"><label for="fDueKind" data-de="Fälligkeit">Due</label><label class="check"><input type="checkbox" id="fCheck"> <span data-de="Checkliste">Checklist</span></label></div>
         <select id="fDueKind">
           <option value="open" data-de="Offenes Ende">Open end</option>
           <option value="date" data-de="Einmalig (Datum)">One date</option>
           <option value="rep" data-de="Wiederkehrend">Repeating</option>
-          <option value="check" data-de="Checkliste (ohne Fälligkeit)">Checklist (no due date)</option>
         </select></div>
     </div>
     <div class="field sched" id="schedRow" hidden>
@@ -1176,7 +1175,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
   // short: without the "until ..." part (dialog hint and list); the change log and export keep it
   function dueText(it, short) {
     const r = it.rep, tm = (t) => (t ? ", " + t + L("", " Uhr") : "");
-    if (it.checklist) return L("Checklist", "Checkliste");
+    if (it.checklist) { const due = dueText({ due: it.due, dueTime: it.dueTime, rep: it.rep }, short); return L("Checklist", "Checkliste") + (due ? " · " + due : ""); }
     if (!r) return it.due ? it.due + (it.dueTime ? " " + it.dueTime : "") : "";
     const unit = { day: ["days", "Tage"], week: ["weeks", "Wochen"], month: ["months", "Monate"], year: ["years", "Jahre"] }[r.f];
     let out = r.i === 1 ? L({ day: "Daily", week: "Weekly", month: "Monthly", year: "Yearly" }[r.f], { day: "Täglich", week: "Wöchentlich", month: "Monatlich", year: "Jährlich" }[r.f]) : L(`Every ${r.i} ${unit[0]}`, `Alle ${r.i} ${unit[1]}`);
@@ -1352,8 +1351,8 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
     outlookKind: d.outlookKind === "task" ? "task" : "event",   // appointment or task in Microsoft To Do
     due: /^\d{4}-\d{2}-\d{2}$/.test(d.due || "") ? d.due : "",
     dueTime: /^\d{2}:\d{2}$/.test(d.dueTime || "") ? d.dueTime : "",
-    rep: d.checklist === true ? null : cleanRep(d.rep),
-    checklist: d.checklist === true,   // a checklist has no due date whatsoever
+    rep: cleanRep(d.rep),
+    checklist: d.checklist === true,   // with or without a due date
     notes: s(d.notes, 20000),
     notesHtml: typeof d.notesHtml === "string" ? d.notesHtml.slice(0, 200000) : "",
     attachments: Array.isArray(d.attachments) ? d.attachments.slice(0, 30).map(cleanAtt).filter(Boolean) : [],
@@ -1575,7 +1574,8 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
         due = el("td", "due rep", dueText(it, true));
         if (n && !closed) due.append(el("span", "next mono", L("next ", "nächster ") + (ymd(n) === today ? L("today", "heute") : ymd(n)) + (it.rep.t ? " " + it.rep.t : "")));
       } else {
-        const txt = it.checklist ? L("Checklist", "Checkliste") : it.due ? (it.due === today && !closed ? it.due + L(" today", " heute") : it.due) + (it.dueTime ? " " + it.dueTime : "") : L("Open end", "Offenes Ende");
+        const day = it.due ? (it.due === today && !closed ? it.due + L(" today", " heute") : it.due) + (it.dueTime ? " " + it.dueTime : "") : "";
+        const txt = it.checklist ? L("Checklist", "Checkliste") + (day ? " · " + day : "") : day || L("Open end", "Offenes Ende");
         due = el("td", "due mono" + (late ? " late" : it.due ? "" : " dash"), txt);
       }
       if (late) due.title = L("Overdue", "Überfällig");
@@ -2390,7 +2390,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
     fc.replaceChildren(new Option("-", ""), ...allCats.map((c) => new Option(c, c)));
     fc.value = it ? it.category || "" : "";   // a new item always starts without a category
     const r = (it && it.rep) || null, td = new Date();
-    $("fDueKind").value = it ? (it.checklist ? "check" : r ? "rep" : it.due ? "date" : "open") : "open";
+    $("fDueKind").value = it ? (r ? "rep" : it.due ? "date" : "open") : "open"; $("fCheck").checked = !!(it && it.checklist);
     $("fDue").value = it ? it.due : "";
     fillSchedOptions();
     $("fEvery").value = String(r ? r.i : 1); $("fFreq").value = r ? r.f : "week";
@@ -2430,7 +2430,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
   let draft = null, draftT = 0, draftSeq = 0;
   const readForm = () => ({
     v: Object.fromEntries(DRAFT_FIELDS.map((id) => [id, $(id).value])),
-    private: $("fPrivate").checked, outlook: $("fOutlook").checked,
+    private: $("fPrivate").checked, outlook: $("fOutlook").checked, check: $("fCheck").checked,
     by: (document.querySelector('input[name="fBy"]:checked') || {}).value || "day",
     days: [...$("fDays").querySelectorAll('button[aria-pressed="true"]')].map((b) => +b.dataset.dow),
     html: $("fNotes").innerHTML, atts: editAtts.filter((a) => !a.pending).map(cleanAtt).filter(Boolean),
@@ -2539,6 +2539,8 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
       if (x.tagName === "SELECT" && x.value !== v) x.value = old;   // a status, category or company that is gone meanwhile
     });
     $("fPrivate").checked = !!f.private; $("fOutlook").checked = !!f.outlook;
+    $("fCheck").checked = f.check === undefined ? f.v.fDueKind === "check" : !!f.check;   // drafts of the version where it was a kind of due date
+    if (f.v.fDueKind === "check") $("fDueKind").value = "open";
     document.querySelector(`input[name="fBy"][value="${f.by === "nth" ? "nth" : "day"}"]`).checked = true;
     setDays(Array.isArray(f.days) ? f.days : []);
     $("fNotes").innerHTML = cleanHtml(f.html);
@@ -2707,7 +2709,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
   // Read the due fields of the dialog: {due, dueTime, rep} or {err}
   function readSched() {
     const k = $("fDueKind").value, t = TIME_RE.test($("fTime").value) ? $("fTime").value : "";
-    if (k === "open" || k === "check") return { due: "", dueTime: "", rep: null, checklist: k === "check" };
+    if (k === "open") return { due: "", dueTime: "", rep: null };
     if (k === "date") return $("fDue").value ? { due: $("fDue").value, dueTime: t, rep: null } : { err: L("Pick a date, or choose Open end.", "Bitte ein Datum wählen oder „Offenes Ende“.") };
     const f = $("fFreq").value, by = (document.querySelector('input[name="fBy"]:checked') || {}).value || "day";
     const days = [...$("fDays").querySelectorAll('button[aria-pressed="true"]')].map((b) => +b.dataset.dow);
@@ -2718,7 +2720,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
   }
   function updateSched() {
     const k = $("fDueKind").value, f = $("fFreq").value;
-    $("schedRow").hidden = k === "open" || k === "check";
+    $("schedRow").hidden = k === "open";
     document.querySelectorAll("#schedRow [data-sched]").forEach((x) => {
       x.hidden = !x.dataset.sched.split(" ").includes(k) || (!!x.dataset.freq && !x.dataset.freq.split(" ").includes(f));
     });
@@ -2765,7 +2767,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
     }
     const sched = readSched();
     if (sched.err) { $("fErr").textContent = sched.err; $("fErr").hidden = false; return; }
-    const next = { title, status: $("fStatus").value, prio: $("fPrio").value, company: $("fCompany").value, assigned: assignList.join("; "), private: $("fPrivate").checked, outlook: $("fOutlook").checked, outlookKind: $("fOutlookKind").value, category: $("fCat").value.trim(), due: sched.due, dueTime: sched.dueTime, rep: sched.rep, checklist: !!sched.checklist,
+    const next = { title, status: $("fStatus").value, prio: $("fPrio").value, company: $("fCompany").value, assigned: assignList.join("; "), private: $("fPrivate").checked, outlook: $("fOutlook").checked, outlookKind: $("fOutlookKind").value, category: $("fCat").value.trim(), due: sched.due, dueTime: sched.dueTime, rep: sched.rep, checklist: $("fCheck").checked,
       notes: text, notesHtml: text || /<(img|table)/i.test(html) ? html : "", attachments: atts };
     const id = editingId || "i" + now.toString(36) + Math.random().toString(36).slice(2, 7);
     // Compare as text; attachments by their names
@@ -3166,9 +3168,9 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
     box.textContent = txt; box.hidden = !txt; box.classList.toggle("bad", bad);
   }
 
-  // a checklist has no date, so "Task" is preselected when Outlook is ticked for it; it can be changed like for any item
-  ["fOutlook", "fDueKind"].forEach((id) => $(id).addEventListener("change", () => { if ($("fOutlook").checked && $("fDueKind").value === "check") $("fOutlookKind").value = "task"; }));
-  ["fOutlook", "fOutlookKind", "fAssign", "fDueKind", "fDue"].forEach((id) => $(id).addEventListener("change", () => calState(items.find((i) => i.id === editingId))));
+  // "Task" is preselected for checklists: when Outlook is ticked for one, or an item with Outlook becomes one. It can be changed like for any item
+  ["fOutlook", "fCheck"].forEach((id) => $(id).addEventListener("change", () => { if ($("fOutlook").checked && $("fCheck").checked) $("fOutlookKind").value = "task"; }));
+  ["fOutlook", "fOutlookKind", "fCheck", "fAssign", "fDueKind", "fDue"].forEach((id) => $(id).addEventListener("change", () => calState(items.find((i) => i.id === editingId))));
   $("histBtn").addEventListener("click", () => {
     histOpen = !histOpen;
     if (editingId) renderHistory(editingId);

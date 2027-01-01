@@ -52,7 +52,7 @@ async function cleanItemInput(b) {
   if (!b || typeof b !== "object") throw err(400, "bad_request");
   const title = cleanText(b.title, 200);
   if (!title) throw err(400, "title_required", "Enter an item subject");
-  const checklist = b.checklist === true, rep = checklist ? null : cleanRep(b.rep);   // a checklist has no due date whatsoever
+  const checklist = b.checklist === true, rep = cleanRep(b.rep);
   const { list: statuses } = await loadStatuses(pool);
   const out = {
     title,
@@ -64,8 +64,8 @@ async function cleanItemInput(b) {
     private: b.private === true,
     outlook: b.outlook === true,
     outlookKind: b.outlookKind === "task" || (checklist && !b.outlookKind) ? "task" : "event",   // appointment or To Do task (default for a checklist)
-    due: !rep && !checklist && DATE_RE.test(b.due || "") ? b.due : "",
-    dueTime: !rep && !checklist && DATE_RE.test(b.due || "") && TIME_RE.test(b.dueTime || "") ? b.dueTime : "",
+    due: !rep && DATE_RE.test(b.due || "") ? b.due : "",
+    dueTime: !rep && DATE_RE.test(b.due || "") && TIME_RE.test(b.dueTime || "") ? b.dueTime : "",
     rep,
     checklist,
     notes: str(b.notes, 20000),
@@ -87,7 +87,7 @@ async function cleanItemInput(b) {
 
 // What changed, for the change log. The due rule is stored as data ("§{...}") so the page can show it in each person's language.
 // cleanRep fixes the key order (PostgreSQL jsonb reorders keys), so an unchanged rule compares equal
-const dueKey = (x) => (x.checklist ? '§{"checklist":true}' : x.rep || x.due ? "§" + JSON.stringify({ due: x.due || "", dueTime: x.dueTime || "", rep: cleanRep(x.rep) }) : "");
+const dueKey = (x) => (x.checklist && !x.rep && !x.due ? '§{"checklist":true}' : x.rep || x.due ? "§" + JSON.stringify({ ...(x.checklist ? { checklist: true } : {}), due: x.due || "", dueTime: x.dueTime || "", rep: cleanRep(x.rep) }) : "");
 const attNames = (list) => (list || []).map((a) => a.name).join(", ");
 const view = (x) => ({ title: x.title, status: x.status, prio: x.prio, company: x.company, assigned: x.assigned || "", private: x.private ? "✓" : "", outlook: x.outlook ? (x.outlookKind === "task" ? "✓ To Do" : "✓") : "", category: x.category, due: dueKey(x), notes: x.notes, attachments: attNames(x.attachments) });
 function diff(prev, next) {
