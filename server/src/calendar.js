@@ -6,10 +6,10 @@
 // Appointments sent by the first version as mail invitations (iCalendar, no event id) get a mail cancellation once.
 import crypto from "node:crypto";
 import { config } from "./config.js";
-import { q, pool, notify } from "./db.js";
+import { q, pool, tx, notify } from "./db.js";
 import { itemOut } from "./api.js";
-import { loadStatuses } from "./statuses.js";
-import { nextDue, parseYmd, DATE_RE } from "./schedule.js";
+import { loadStatuses, firstOpen } from "./statuses.js";
+import { nextDue, parseYmd, cleanRep, DATE_RE } from "./schedule.js";
 import { transport, graphToken, mailView } from "./mail.js";
 
 const TZID = "Europe/Berlin";
@@ -199,24 +199,92 @@ export function graphClient() {
       const hit = lists.find((l) => l.displayName === name);
       return hit ? hit.id : (await call("POST", "/me/todo/lists", { displayName: name }, "tasks")).id;
     },
+    // null = deleted in To Do
+    getTask: (list, id) => call("GET", `/me/todo/lists/${encodeURIComponent(list)}/tasks/${encodeURIComponent(id)}`, null, "tasks").catch((e) => { if (e.status === 404) return null; throw e; }),
+    listTasks: async (list) => {
+      const out = []; let path = `/me/todo/lists/${encodeURIComponent(list)}/tasks?$top=100`;
+      for (let n = 0; path && n < 100; n++) {
+        const r = await call("GET", path, null, "tasks");
+        out.push(...(r.value || []));
+        const next = r["@odata.nextLink"] || "";
+        path = next.startsWith(GRAPH) ? next.slice(GRAPH.length) : "";
+      }
+      return out;
+    },
     createTask: (list, t) => call("POST", `/me/todo/lists/${encodeURIComponent(list)}/tasks`, t, "tasks"),
     updateTask: (list, id, t) => call("PATCH", `/me/todo/lists/${encodeURIComponent(list)}/tasks/${encodeURIComponent(id)}`, t, "tasks"),
     removeTask: (list, id) => call("DELETE", `/me/todo/lists/${encodeURIComponent(list)}/tasks/${encodeURIComponent(id)}`, null, "tasks"),
   };
 }
 
-// A checklist item as a To Do task: title, notes as text, importance from the priority, done when the item is closed
+// An item as a To Do task: title, notes as text, importance from the priority, due day, done when the item is closed.
+// To Do knows only the due day; a time goes into the text and sets the reminder (15 minutes before, like appointments).
+// Repeating items: one task at a time for the occurrence `occ`. TrackerApp writes the next one when it is ticked off,
+// so the task always follows the rule of the item (Microsoft doesn't document how its own repeating tasks behave here).
 const TASK_LIST = "TrackerApp";
-const taskSnap = (it, done) => ({ title: it.title, prio: it.prio, done, notes: String(it.notes || "").slice(0, 8000), num: it.num });
+function taskSnap(it, done, occ) {
+  const s = { title: it.title, prio: it.prio, done, notes: String(it.notes || "").slice(0, 8000), num: it.num };
+  if (it.checklist) return s;
+  const rep = cleanRep(it.rep);
+  if (rep) Object.assign(s, { rep, due: occ || "", dueTime: rep.t || "" });
+  else if (it.due) Object.assign(s, { due: it.due, dueTime: it.dueTime || "" });
+  return s;
+}
+// The occurrence a repeating item's task stands for: kept until it is ticked off (also when overdue), then the next
+// one after it, but never one that has passed meanwhile. "" = the rule has ended.
+export function occurrence(rep, last, ticked, now = new Date()) {
+  if (last && !ticked) return last;
+  let from = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  if (last) { const d = parseYmd(last), after = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1); if (after > from) from = after; }
+  const at = nextDue({ rep }, from);
+  return at ? ymd(at) : "";
+}
 export function graphTask(t, lang) {
   const de = lang !== "en", link = `${config.publicUrl}/trackerapp?item=${t.num}`;
   const notes = String(t.notes || "").trim();
+  const head = [t.due && t.dueTime ? (de ? "Uhrzeit: " : "Time: ") + t.dueTime : "", t.rep ? (de ? "Wiederkehrend: Nach dem Abhaken kommt die nächste Aufgabe." : "Repeating: the next task follows when this one is ticked off.") : ""].filter(Boolean).join("\n");
+  const dates = {};
+  if (t.due) {
+    dates.dueDateTime = { dateTime: t.due + "T00:00:00", timeZone: WIN_TZ };
+    const at = parseYmd(t.due);
+    if (t.dueTime) { const [h, m] = t.dueTime.split(":").map(Number); at.setHours(h, m - 15, 0, 0); } else at.setHours(config.reminderMorningHour, 0, 0, 0);
+    dates.isReminderOn = !t.done && at > new Date();
+    if (dates.isReminderOn) dates.reminderDateTime = { dateTime: isoLocal(at), timeZone: WIN_TZ };
+  }
   return {
+    ...dates,
     title: String(t.title || "").slice(0, 255),
-    body: { contentType: "text", content: (notes ? notes + "\n\n" : "") + (de ? `TrackerApp-Eintrag ${t.num}` : `TrackerApp item ${t.num}`) + "\n" + link },
+    body: { contentType: "text", content: (head ? head + "\n\n" : "") + (notes ? notes + "\n\n" : "") + (de ? `TrackerApp-Eintrag ${t.num}` : `TrackerApp item ${t.num}`) + "\n" + link },
     importance: ["asap", "vhigh", "high"].includes(t.prio) ? "high" : t.prio === "low" ? "low" : "normal",
     status: t.done ? "completed" : "notStarted",
   };
+}
+
+// A task ticked off in To Do closes its item (unticked again: back to the status it had). Only the status changes.
+// Returns the status before, or null when somebody changed it meanwhile.
+async function setItemStatus(id, from, to) {
+  return tx(async (c) => {
+    const row = (await c.query("select status, title from items where id = $1 for update", [id])).rows[0];
+    if (!row || row.status !== from || from === to) return null;
+    await c.query("update items set status = $2, updated_at = now() where id = $1", [id, to]);
+    await c.query("insert into change_log (action, item_id, item_title, by_user, changes) values ('status', $1, $2, 'todo', $3)", [id, row.title, JSON.stringify([{ field: "status", from, to }])]);
+    return from;
+  });
+}
+
+// Every two minutes: which tasks were ticked off (or unticked again) in To Do? Those items are synced, the rest is left alone.
+export async function pollTasks(log) {
+  const rows = (await q("select item_id, event_id, snapshot from calendar_sync where kind = 'task' and status = 'sent' and event_id is not null")).rows
+    .filter((r) => r.snapshot && (!r.snapshot.done || r.snapshot.was));
+  if (!rows.length) return;
+  if (!testGraph) { const m = await mailView(); if (!m.oauth || !m.oauth.tasks) return; }
+  const g = testGraph || graphClient();
+  const tasks = new Map((await g.listTasks(await g.taskList(TASK_LIST))).map((t) => [t.id, t]));
+  const ids = rows.filter((r) => { const t = tasks.get(r.event_id); return t && (t.status === "completed") !== !!r.snapshot.done; }).map((r) => r.item_id);
+  if (!ids.length) return;
+  const job = (await q("select lang, duration_min from jobs where action = 'outlook_sync' order by created_at limit 1")).rows[0];
+  const c = await syncCalendar({ lang: (job && job.lang) || "de", duration: (job && job.duration_min) || DURATION_MIN, only: ids });
+  if (log) log[c.errors.length ? "warn" : "info"]({ ticked: c.ticked, ...(c.errors.length ? { errors: c.errors } : {}) }, "To Do check");
 }
 
 // One run of the Outlook sync job. Returns counts for the job's run record.
@@ -260,7 +328,7 @@ async function syncRun({ lang = "de", graph, mail: givenMail, only, duration = D
   const closed = new Set(list.filter((x) => x.closed).map((x) => x.id));
   const items = new Map((await q("select * from items")).rows.map((r) => [r.id, itemOut(r)]));
   const state = new Map((await q("select * from calendar_sync")).rows.map((r) => [r.item_id, r]));
-  const c = { sent: 0, updated: 0, cancelled: 0, unchanged: 0, skipped: 0, errors: [] };
+  const c = { sent: 0, updated: 0, cancelled: 0, unchanged: 0, skipped: 0, ticked: 0, errors: [] };
   const ids = new Set([...[...items.values()].filter((i) => i.outlook).map((i) => i.id), ...state.keys()].filter((id) => !only || only.includes(id)));
   // the own account is the organizer: it is not invited to its own appointment
   let own = "";
@@ -281,6 +349,14 @@ async function syncRun({ lang = "de", graph, mail: givenMail, only, duration = D
 
   let listId = null;
   const todoList = async () => (listId = listId || (await g.taskList(TASK_LIST)));
+  // the task as it is in To Do now: one by one for a few items, the whole list once for a full run
+  let taskMap = null;
+  const taskNow = async (tid) => {
+    if (only) return g.getTask(await todoList(), tid);
+    taskMap = taskMap || new Map((await g.listTasks(await todoList())).map((t) => [t.id, t]));
+    return taskMap.get(tid) || null;
+  };
+  const closeTo = (list.find((x) => x.id === "done" && x.closed) || list.find((x) => x.closed) || {}).id;
   const unhandled = (e) => e.status !== 404;   // already gone in Outlook / To Do: fine
   // remove what a row points at: an appointment, a task, or a mail invitation of the first version
   const drop = async (row, snap) => {
@@ -294,21 +370,41 @@ async function syncRun({ lang = "de", graph, mail: givenMail, only, duration = D
     const it = items.get(id), row = state.get(id);
     const to = it ? recipientsOf(it.assigned).filter((a) => a !== own) : [];
     const snap = it ? snapshot(it) : null;
-    const isClosed = !!(it && closed.has(it.status));
-    // checklist items become To Do tasks (closed = completed); items with a date or rule become appointments
-    const kind = it && it.outlook ? (it.checklist ? "task" : !isClosed && firstStart(snap) ? "event" : null) : null;
+    let isClosed = !!(it && closed.has(it.status));
+    // checklists and items with the choice "task" become To Do tasks (closed = completed), a date is not needed there;
+    // the others become appointments once they have a date or rule
+    const kind = it && it.outlook ? (it.checklist || it.outlookKind === "task" ? "task" : !isClosed && firstStart(snap) ? "event" : null) : null;
     const legacy = row && !row.event_id && row.seq >= 0 && row.status === "sent" && (row.recipients || []).length;
     const live = row && (row.event_id || legacy);
     try {
       if (kind) {
-        const tsnap = kind === "task" ? taskSnap(it, isClosed) : null;
+        const same = row && row.event_id && (row.kind || "event") === kind;
+        let tsnap = null, was = "", nextTask = false;
+        if (kind === "task") {
+          const old = (same && row.snapshot) || {}, rep = it.checklist ? null : cleanRep(it.rep);
+          const sameRep = !!rep && JSON.stringify(cleanRep(old.rep)) === JSON.stringify(rep);
+          let occ = rep ? occurrence(rep, sameRep ? old.due : "", false) : "";
+          was = isClosed ? old.was || "" : "";
+          // compared with what was written last, so a change made in TrackerApp is never mistaken for a tick in To Do
+          const t = same && row.status !== "error" ? await taskNow(row.event_id) : null;
+          if (t && t.status === "completed" && !old.done && !isClosed) {
+            const next = sameRep && old.due ? occurrence(rep, old.due, true) : "";
+            if (next) { occ = next; nextTask = true; c.ticked++; }
+            else if (closeTo && (await setItemStatus(id, it.status, closeTo))) { was = it.status; it.status = closeTo; isClosed = true; c.ticked++; notify("items"); notify("log"); }
+          } else if (t && t.status !== "completed" && old.done && old.was && isClosed) {
+            const back = list.some((x) => x.id === old.was && !x.closed) ? old.was : firstOpen(list);
+            if (await setItemStatus(id, it.status, back)) { it.status = back; isClosed = false; was = ""; notify("items"); notify("log"); }
+          }
+          tsnap = taskSnap(it, isClosed, occ);
+        }
         const h = kind === "task" ? crypto.createHash("sha256").update(JSON.stringify({ task: tsnap })).digest("hex")
           // the length only matters for appointments with a time: a new length updates those, not the all-day ones
           : hashOf(firstStart(snap).allDay || duration === 30 ? snap : { ...snap, duration }, to);
-        const same = row && row.event_id && (row.kind || "event") === kind;
         if (same && row.hash === h) { c.unchanged++; continue; }
         if (live && !same) await drop(row, snap);   // appointment ↔ task, or a mail invitation of the first version
-        let objId = same ? row.event_id : null;
+        let objId = same && !nextTask ? row.event_id : null;   // the ticked task stays in To Do as done
+        // a due day taken away: a new task, since Microsoft doesn't document how to clear it
+        if (objId && kind === "task" && row.snapshot && row.snapshot.due && !tsnap.due) { await drop(row, snap); objId = null; }
         if (kind === "task") {
           const t = graphTask(tsnap, lang), l = await todoList();
           if (objId) { try { await g.updateTask(l, objId, t); } catch (e) { if (unhandled(e)) throw e; objId = null; } }
@@ -318,7 +414,7 @@ async function syncRun({ lang = "de", graph, mail: givenMail, only, duration = D
           if (objId) { try { await g.update(objId, ev); } catch (e) { if (unhandled(e)) throw e; objId = null; } }   // deleted in Outlook: write it again
           if (!objId) objId = (await g.create(ev)).id;
         }
-        await save(id, { seq: row ? row.seq + 1 : 0, hash: h, to: kind === "task" ? [] : to, snap: kind === "task" ? tsnap : snap, status: "sent", eventId: objId, kind });
+        await save(id, { seq: row ? row.seq + 1 : 0, hash: h, to: kind === "task" ? [] : to, snap: kind === "task" ? { ...tsnap, ...(was ? { was } : {}) } : snap, status: "sent", eventId: objId, kind });
         same || (row && row.status === "sent") ? c.updated++ : c.sent++;
       } else if (live) {
         await drop(row, snap);

@@ -1,4 +1,5 @@
 // Background work: reminder mails, change log retention, clean-up of sessions and unused files
+import { pollTasks } from "./calendar.js";
 import { config } from "./config.js";
 import { q, pool } from "./db.js";
 import { loadStatuses, closedIds } from "./statuses.js";
@@ -70,6 +71,10 @@ export function startJobs(log) {
   const tick = safe("jobs", () => tickJobs(log));
   setTimeout(tick, 20e3).unref();
   setInterval(tick, 60e3).unref();
+  // tasks ticked off in Microsoft To Do close their items
+  const todo = safe("To Do check", () => pollTasks(log));
+  setTimeout(todo, 45e3).unref();
+  setInterval(todo, 2 * 60e3).unref();
   const hk = safe("housekeeping", () => housekeeping(log));
   setTimeout(hk, 60e3).unref();
   setInterval(hk, 60 * 60e3).unref();

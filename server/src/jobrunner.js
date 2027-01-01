@@ -76,11 +76,12 @@ export async function runJob(job, trigger, log) {
     if (job.action === "outlook_sync") {
       // Outlook appointments for the items with the Outlook box ticked, in the connected calendar (Microsoft Graph)
       const en = job.lang === "en", c = await syncCalendar({ lang: job.lang, duration: job.duration_min || 15 });
-      count = c.sent + c.updated + c.cancelled;
+      count = c.sent + c.updated + c.cancelled + c.ticked;
       status = c.errors.length ? "error" : count ? "ok" : "empty";
       message = (en
         ? `${c.sent} sent, ${c.updated} updated, ${c.cancelled} cancelled, ${c.unchanged} unchanged` + (c.skipped ? `, ${c.skipped} waiting (no date or closed)` : "")
         : `${c.sent} gesendet, ${c.updated} aktualisiert, ${c.cancelled} abgesagt, ${c.unchanged} unverändert` + (c.skipped ? `, ${c.skipped} wartend (ohne Datum oder abgeschlossen)` : ""))
+        + (c.ticked ? (en ? `, ${c.ticked} ticked off in To Do` : `, ${c.ticked} in To Do abgehakt`) : "")
         + (c.errors.length ? (en ? ". Errors: " : ". Fehler: ") + c.errors.slice(0, 5).join(" · ") : "");
       message = message.slice(0, 500);
       notify("items");   // the item window shows each appointment's state
