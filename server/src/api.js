@@ -11,6 +11,7 @@ import { filesRoutes, allowedTypes, forgetFileTypes } from "./files.js";
 import { jobsRoutes } from "./jobsapi.js";
 import { EMAIL_RE } from "./mail.js";
 import { calendarStates, syncSoon } from "./calendar.js";
+import { workInfo } from "./mail.js";
 import { cleanStatusList, loadStatuses, saveStatuses, firstOpen, STATUS_ID_RE } from "./statuses.js";
 
 const RANK = { readonly: 0, member: 1, admin: 2 };
@@ -146,6 +147,7 @@ export async function apiRoutes(app) {
       out.statuses = sts.list; out.statusRetired = sts.retired;
       forgetFileTypes();   // another app instance may have changed them
       out.fileTypes = await allowedTypes();
+      out.workAccount = ((await workInfo()) || {}).addresses || [];   // items assigned to these go to the second account
     }
     if (want("users")) out.users = (await q("select * from users where active order by name")).rows.map(userOut);
     if (want("prefs")) out.prefs = ((await q("select prefs from user_prefs where user_id = $1", [req.user.id])).rows[0] || {}).prefs || null;

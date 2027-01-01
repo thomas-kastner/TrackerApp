@@ -2,6 +2,8 @@
 // connected under Settings → Mail (Microsoft Graph). Addresses under "Assigned to" are invited as attendees; Outlook
 // sends their invitations, updates and cancellations itself. Only the Outlook sync job does this, never a save.
 //
+// A second Microsoft account can be connected there: items assigned to its address go to that account instead.
+//
 // calendar_sync keeps per item the Graph event id, what was written last (snapshot, hash) and the attendees.
 // Appointments sent by the first version as mail invitations (iCalendar, no event id) get a mail cancellation once.
 import crypto from "node:crypto";
@@ -10,7 +12,7 @@ import { q, pool, tx, notify } from "./db.js";
 import { itemOut } from "./api.js";
 import { loadStatuses, firstOpen } from "./statuses.js";
 import { nextDue, parseYmd, cleanRep, DATE_RE } from "./schedule.js";
-import { transport, graphToken, mailView } from "./mail.js";
+import { transport, graphToken, mailView, workInfo, setWorkOff, removeWork } from "./mail.js";
 
 const TZID = "Europe/Berlin";
 const DURATION_MIN = 15;   // default length of appointments with a time (set on the Outlook job); without a time they are all-day
@@ -177,11 +179,14 @@ export function graphEvent(snap, attendees, lang, duration = DURATION_MIN) {
   };
 }
 
-// A small Graph client for the events of the connected account (tests pass their own)
-export function graphClient() {
-  async function call(method, path, body, kind) {
+// A small Graph client for the events of a connected account, "main" or "work" (tests pass their own)
+export function graphClient(account = "main") {
+  // errors say which account they belong to, so trouble with one doesn't stop the other
+  const mark = (e) => { e.account = account; if (account === "work" && e.status !== 404) e.message = "Zweites Konto / second account: " + e.message; return e; };
+  const call = (...a) => request(...a).catch((e) => { throw mark(e); });
+  async function request(method, path, body, kind) {
     const r = await fetch(GRAPH + path, {
-      method, headers: { Authorization: "Bearer " + (await graphToken(kind)), ...(body ? { "Content-Type": "application/json" } : {}) },
+      method, headers: { Authorization: "Bearer " + (await graphToken(kind, account)), ...(body ? { "Content-Type": "application/json" } : {}) },
       body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(30000),
     });
     if (r.status === 204) return null;
@@ -190,6 +195,7 @@ export function graphClient() {
     return data;
   }
   return {
+    ready: (kind) => graphToken(kind, account).catch((e) => { throw mark(e); }),   // is there access at all?
     create: (ev) => call("POST", "/me/events", ev),
     update: (id, ev) => call("PATCH", "/me/events/" + encodeURIComponent(id), ev),
     remove: (id) => call("DELETE", "/me/events/" + encodeURIComponent(id)),
@@ -274,13 +280,20 @@ async function setItemStatus(id, from, to) {
 
 // Every two minutes: which tasks were ticked off (or unticked again) in To Do? Those items are synced, the rest is left alone.
 export async function pollTasks(log) {
-  const rows = (await q("select item_id, event_id, snapshot from calendar_sync where kind = 'task' and status = 'sent' and event_id is not null")).rows
+  const all = (await q("select item_id, event_id, snapshot, account from calendar_sync where kind = 'task' and status = 'sent' and event_id is not null")).rows
     .filter((r) => r.snapshot && (!r.snapshot.done || r.snapshot.was));
-  if (!rows.length) return;
-  if (!testGraph) { const m = await mailView(); if (!m.oauth || !m.oauth.tasks) return; }
-  const g = testGraph || graphClient();
-  const tasks = new Map((await g.listTasks(await g.taskList(TASK_LIST))).map((t) => [t.id, t]));
-  const ids = rows.filter((r) => { const t = tasks.get(r.event_id); return t && (t.status === "completed") !== !!r.snapshot.done; }).map((r) => r.item_id);
+  const ids = []; let failed = null;
+  for (const account of ["main", "work"]) {
+    const rows = all.filter((r) => r.account === account);
+    if (!rows.length) continue;
+    try {
+      if (!testGraph) { const a = account === "work" ? await workInfo() : (await mailView()).oauth; if (!a || !a.tasks) continue; }
+      const g = clientOf(account);
+      const tasks = new Map((await g.listTasks(await g.taskList(TASK_LIST))).map((t) => [t.id, t]));
+      ids.push(...rows.filter((r) => { const t = tasks.get(r.event_id); return t && (t.status === "completed") !== !!r.snapshot.done; }).map((r) => r.item_id));
+    } catch (e) { failed = e; }
+  }
+  if (failed && log) log.warn({ err: String(failed.message || failed) }, "To Do check failed");
   if (!ids.length) return;
   const job = (await q("select lang, duration_min from jobs where action = 'outlook_sync' order by created_at limit 1")).rows[0];
   const c = await syncCalendar({ lang: (job && job.lang) || "de", duration: (job && job.duration_min) || DURATION_MIN, only: ids });
@@ -311,7 +324,7 @@ export function syncSoon(id, log) {
     const ids = [...soon]; soon.clear();
     try {
       const m = await mailView();
-      if (!m.oauth || !(m.oauth.calendar || m.oauth.tasks)) return;
+      if (!testGraph && !(m.oauth && (m.oauth.calendar || m.oauth.tasks)) && !(await workInfo())) return;
       const job = (await q("select lang, duration_min from jobs where action = 'outlook_sync' order by created_at limit 1")).rows[0];
       const c = await syncCalendar({ lang: (job && job.lang) || "de", duration: (job && job.duration_min) || DURATION_MIN, only: ids });
       if (c.sent + c.updated + c.cancelled + c.errors.length) notify("items");
@@ -320,10 +333,44 @@ export function syncSoon(id, log) {
   }, 3000);
 }
 
-let testGraph = null;   // tests only: a fake Graph client for the syncs after a save
+// Items that belong to the second account, or are there but don't belong any more: after it was connected or changed
+export async function syncWorkItems(log) {
+  const w = await workInfo();
+  const there = new Set((await q("select item_id from calendar_sync where account = 'work'")).rows.map((r) => r.item_id));
+  for (const r of (await q("select id, assigned from items where outlook")).rows) if (there.has(r.id) !== forWork(w, r.assigned)) syncSoon(r.id, log);
+}
+const forWork = (w, assigned) => !!w && recipientsOf(assigned).some((a) => w.addresses.includes(a));
+
+// Remove the second account: its appointments and tasks move to the other account first. force: leave them there.
+export async function leaveWork(force, log) {
+  const rows = async () => (await q("select item_id from calendar_sync where account = 'work' and event_id is not null")).rows.map((r) => r.item_id);
+  const ids = await rows();
+  if (!force && ids.length) {
+    await setWorkOff(true);
+    let c = null, failed = "";
+    try {
+      const job = (await q("select lang, duration_min from jobs where action = 'outlook_sync' order by created_at limit 1")).rows[0];
+      c = await syncCalendar({ lang: (job && job.lang) || "de", duration: (job && job.duration_min) || DURATION_MIN, only: ids });
+    } catch (e) { failed = String(e.message || e); }
+    const left = (await rows()).length;
+    if (left || failed) {
+      await setWorkOff(false); await syncWorkItems(log);   // back to how it was
+      throw Object.assign(new Error(`${left} of ${ids.length} entries could not be moved: ${(c && c.errors[0]) || failed}`.slice(0, 400)), { statusCode: 409, code: "work_not_empty" });
+    }
+  }
+  await q("delete from calendar_sync where account = 'work'");
+  await removeWork();
+  ids.forEach((id) => syncSoon(id, log));
+}
+
+let testGraph = null;   // tests only: a fake Graph client for the syncs after a save (with .work for the second account)
 export const setTestGraph = (g) => { testGraph = g; };
+const clientOf = (account) => (testGraph ? (account === "work" && testGraph.work) || testGraph : graphClient(account));
 async function syncRun({ lang = "de", graph, mail: givenMail, only, duration = DURATION_MIN } = {}) {
-  const g = graph || testGraph || graphClient();
+  // per account: its client, its To Do list and why its run was stopped
+  const accs = {};
+  const acc = (name) => (accs[name] = accs[name] || { g: graph ? (name === "work" && graph.work) || graph : clientOf(name), listId: null, taskMap: null, stop: "" });
+  const work = await workInfo();
   const { list } = await loadStatuses(pool);
   const closed = new Set(list.filter((x) => x.closed).map((x) => x.id));
   const items = new Map((await q("select * from items")).rows.map((r) => [r.id, itemOut(r)]));
@@ -333,7 +380,7 @@ async function syncRun({ lang = "de", graph, mail: givenMail, only, duration = D
   // the own account is the organizer: it is not invited to its own appointment
   let own = "";
   try { const m = givenMail || (await transport()); own = String(addrOf(m && m.from) || "").toLowerCase(); } catch (_) {}
-  let mailT = givenMail || null, stop = "";
+  let mailT = givenMail || null;
   // appointments of the first version (mail invitations): cancel them by mail once, before the calendar takes over
   const legacyCancel = async (row, snap) => {
     const rcpt = (row.recipients || []).filter((a) => a.toLowerCase() !== own);
@@ -342,33 +389,37 @@ async function syncRun({ lang = "de", graph, mail: givenMail, only, duration = D
     if (!mailT) return;
     await send(mailT, row.snapshot || snap, "CANCEL", row.seq + 1, rcpt, lang);
   };
-  const save = (id, f) => q(`insert into calendar_sync (item_id, seq, hash, recipients, snapshot, status, message, sent_at, event_id, kind) values ($1, $2, $3, $4, $5, $6, $7, now(), $8, $9)
+  const save = (id, f) => q(`insert into calendar_sync (item_id, seq, hash, recipients, snapshot, status, message, sent_at, event_id, kind, account) values ($1, $2, $3, $4, $5, $6, $7, now(), $8, $9, $10)
     on conflict (item_id) do update set seq = excluded.seq, hash = excluded.hash, recipients = excluded.recipients, snapshot = excluded.snapshot,
-      status = excluded.status, message = excluded.message, sent_at = now(), event_id = excluded.event_id, kind = excluded.kind`,
-    [id, f.seq, f.hash, f.to, f.snap ? JSON.stringify(f.snap) : null, f.status, f.message || "", f.eventId || null, f.kind || "event"]);
+      status = excluded.status, message = excluded.message, sent_at = now(), event_id = excluded.event_id, kind = excluded.kind, account = excluded.account`,
+    [id, f.seq, f.hash, f.to, f.snap ? JSON.stringify(f.snap) : null, f.status, f.message || "", f.eventId || null, f.kind || "event", f.account || "main"]);
 
-  let listId = null;
-  const todoList = async () => (listId = listId || (await g.taskList(TASK_LIST)));
+  const todoList = async (a) => (a.listId = a.listId || (await a.g.taskList(TASK_LIST)));
   // the task as it is in To Do now: one by one for a few items, the whole list once for a full run
-  let taskMap = null;
-  const taskNow = async (tid) => {
-    if (only) return g.getTask(await todoList(), tid);
-    taskMap = taskMap || new Map((await g.listTasks(await todoList())).map((t) => [t.id, t]));
-    return taskMap.get(tid) || null;
+  const taskNow = async (a, tid) => {
+    if (only) return a.g.getTask(await todoList(a), tid);
+    a.taskMap = a.taskMap || new Map((await a.g.listTasks(await todoList(a))).map((t) => [t.id, t]));
+    return a.taskMap.get(tid) || null;
   };
   const closeTo = (list.find((x) => x.id === "done" && x.closed) || list.find((x) => x.closed) || {}).id;
   const unhandled = (e) => e.status !== 404;   // already gone in Outlook / To Do: fine
   // remove what a row points at: an appointment, a task, or a mail invitation of the first version
   const drop = async (row, snap) => {
-    if (row.event_id && row.kind === "task") { try { await g.removeTask(await todoList(), row.event_id); } catch (e) { if (unhandled(e)) throw e; } }
-    else if (row.event_id) { try { await g.remove(row.event_id); } catch (e) { if (unhandled(e)) throw e; } }
+    const a = acc(row.account || "main");
+    if (row.event_id && row.kind === "task") { try { await a.g.removeTask(await todoList(a), row.event_id); } catch (e) { if (unhandled(e)) throw e; } }
+    else if (row.event_id) { try { await a.g.remove(row.event_id); } catch (e) { if (unhandled(e)) throw e; } }
     else await legacyCancel(row, snap);
   };
 
   for (const id of ids) {
-    if (stop) { if (c.errors.length < 6) c.errors.push((items.get(id) ? items.get(id).num : id) + ": " + stop); continue; }
     const it = items.get(id), row = state.get(id);
-    const to = it ? recipientsOf(it.assigned).filter((a) => a !== own) : [];
+    // assigned to the address of the second account: the entry belongs there, otherwise to the main account
+    const account = it && it.outlook ? (forWork(work, it.assigned) ? "work" : "main") : (row && row.account) || "main";
+    const at = acc(account), g = at.g, from = row && row.event_id ? row.account || "main" : account;
+    const stop = at.stop || acc(from).stop;
+    if (stop) { if (c.errors.length < 6) c.errors.push((it ? it.num : id) + ": " + stop); continue; }
+    // the account's own address is the organizer, not an attendee
+    const to = it ? recipientsOf(it.assigned).filter((a) => (account === "work" ? !work.addresses.includes(a) : a !== own)) : [];
     const snap = it ? snapshot(it) : null;
     let isClosed = !!(it && closed.has(it.status));
     // checklists and items with the choice "task" become To Do tasks (closed = completed), a date is not needed there;
@@ -378,15 +429,16 @@ async function syncRun({ lang = "de", graph, mail: givenMail, only, duration = D
     const live = row && (row.event_id || legacy);
     try {
       if (kind) {
-        const same = row && row.event_id && (row.kind || "event") === kind;
+        const same = row && row.event_id && (row.kind || "event") === kind && from === account;
         let tsnap = null, was = "", nextTask = false;
         if (kind === "task") {
-          const old = (same && row.snapshot) || {}, rep = it.checklist ? null : cleanRep(it.rep);
+          const was1 = row && row.event_id && row.kind === "task";   // a task before, perhaps in the other account
+          const old = (was1 && row.snapshot) || {}, rep = it.checklist ? null : cleanRep(it.rep);
           const sameRep = !!rep && JSON.stringify(cleanRep(old.rep)) === JSON.stringify(rep);
           let occ = rep ? occurrence(rep, sameRep ? old.due : "", false) : "";
           was = isClosed ? old.was || "" : "";
           // compared with what was written last, so a change made in TrackerApp is never mistaken for a tick in To Do
-          const t = same && row.status !== "error" ? await taskNow(row.event_id) : null;
+          const t = was1 && row.status !== "error" ? await taskNow(acc(from), row.event_id) : null;
           if (t && t.status === "completed" && !old.done && !isClosed) {
             const next = sameRep && old.due ? occurrence(rep, old.due, true) : "";
             if (next) { occ = next; nextTask = true; c.ticked++; }
@@ -401,12 +453,13 @@ async function syncRun({ lang = "de", graph, mail: givenMail, only, duration = D
           // the length only matters for appointments with a time: a new length updates those, not the all-day ones
           : hashOf(firstStart(snap).allDay || duration === 30 ? snap : { ...snap, duration }, to);
         if (same && row.hash === h) { c.unchanged++; continue; }
-        if (live && !same) await drop(row, snap);   // appointment ↔ task, or a mail invitation of the first version
+        if (live && !same && g.ready) await g.ready(kind === "task" ? "tasks" : "calendar");   // remove nothing before the new place is reachable
+        if (live && !same) await drop(row, snap);   // other account, appointment ↔ task, or a mail invitation of the first version
         let objId = same && !nextTask ? row.event_id : null;   // the ticked task stays in To Do as done
         // a due day taken away: a new task, since Microsoft doesn't document how to clear it
         if (objId && kind === "task" && row.snapshot && row.snapshot.due && !tsnap.due) { await drop(row, snap); objId = null; }
         if (kind === "task") {
-          const t = graphTask(tsnap, lang), l = await todoList();
+          const t = graphTask(tsnap, lang), l = await todoList(at);
           if (objId) { try { await g.updateTask(l, objId, t); } catch (e) { if (unhandled(e)) throw e; objId = null; } }
           if (!objId) objId = (await g.createTask(l, t)).id;
         } else {
@@ -414,11 +467,11 @@ async function syncRun({ lang = "de", graph, mail: givenMail, only, duration = D
           if (objId) { try { await g.update(objId, ev); } catch (e) { if (unhandled(e)) throw e; objId = null; } }   // deleted in Outlook: write it again
           if (!objId) objId = (await g.create(ev)).id;
         }
-        await save(id, { seq: row ? row.seq + 1 : 0, hash: h, to: kind === "task" ? [] : to, snap: kind === "task" ? { ...tsnap, ...(was ? { was } : {}) } : snap, status: "sent", eventId: objId, kind });
+        await save(id, { seq: row ? row.seq + 1 : 0, hash: h, to: kind === "task" ? [] : to, snap: kind === "task" ? { ...tsnap, ...(was ? { was } : {}) } : snap, status: "sent", eventId: objId, kind, account });
         same || (row && row.status === "sent") ? c.updated++ : c.sent++;
       } else if (live) {
         await drop(row, snap);
-        if (it) await save(id, { seq: row.seq + 1, hash: null, to: [], snap: row.snapshot, status: "cancelled", eventId: null, kind: row.kind || "event" });
+        if (it) await save(id, { seq: row.seq + 1, hash: null, to: [], snap: row.snapshot, status: "cancelled", eventId: null, kind: row.kind || "event", account: row.account });
         else await q("delete from calendar_sync where item_id = $1", [id]);
         c.cancelled++;
       } else if (row && !it) await q("delete from calendar_sync where item_id = $1", [id]);
@@ -435,7 +488,7 @@ async function syncRun({ lang = "de", graph, mail: givenMail, only, duration = D
                on conflict (item_id) do update set status = 'error', message = $2`, [id, msg]);
       // no access (sign-in, permission), throttled or a refused mail: stop this run instead of repeating it per item
       if ([401, 403, 429].includes(e.status) || e.code === "graph_not_connected" || e.code === "oauth_expired" || e.code === "oauth_failed" || +(e && e.responseCode) >= 500)
-        stop = lang === "en" ? "not tried, run stopped after the error above" : "nicht versucht, Lauf nach obigem Fehler beendet";
+        acc(e.account || "main").stop = lang === "en" ? "not tried, run stopped after the error above" : "nicht versucht, Lauf nach obigem Fehler beendet";
     }
   }
   return c;
@@ -443,6 +496,6 @@ async function syncRun({ lang = "de", graph, mail: givenMail, only, duration = D
 
 // What the item window shows about an item's appointment
 export async function calendarStates() {
-  const rows = (await q("select item_id, status, message, recipients, sent_at, kind from calendar_sync")).rows;
-  return new Map(rows.map((r) => [r.item_id, { status: r.status, message: r.message || "", to: r.recipients || [], at: r.sent_at ? new Date(r.sent_at).getTime() : null, kind: r.kind || "event" }]));
+  const rows = (await q("select item_id, status, message, recipients, sent_at, kind, account from calendar_sync")).rows;
+  return new Map(rows.map((r) => [r.item_id, { status: r.status, message: r.message || "", to: r.recipients || [], at: r.sent_at ? new Date(r.sent_at).getTime() : null, kind: r.kind || "event", work: r.account === "work" }]));
 }

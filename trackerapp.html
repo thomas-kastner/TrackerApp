@@ -882,7 +882,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
       <div class="job-form" id="jobForm" hidden>
         <div class="field"><label for="jAction" data-de="Art des Jobs">Kind of job</label>
           <select id="jAction"><option value="mail_report" data-de="Liste per Mail (Excel)">List by mail (Excel)</option><option value="outlook_sync" data-de="Outlook-Termine (Einträge mit Haken „Outlook“)">Outlook appointments (items with the Outlook box)</option></select>
-          <small class="hint job-sync" data-de="Jeder Eintrag mit Haken „Outlook“ und einem Datum oder einer Wiederholung kommt als Termin in den Outlook-Kalender des Kontos unter Einstellungen → Mail (Microsoft Graph); Adressen unter „Zugewiesen an“ werden eingeladen. Einträge mit der Auswahl „Aufgabe“ und Checklisten werden Aufgaben in Microsoft To Do (Liste „TrackerApp“); dort abgehakt, wird der Eintrag abgeschlossen. Geänderte Einträge werden aktualisiert, Einträge ohne Haken, abgeschlossene und gelöschte entfernt (abgeschlossene Aufgaben werden abgehakt). Das geschieht schon beim Speichern eines Eintrags; der Job holt Fehlgeschlagenes nach. Voraussetzung: Anmeldung mit Microsoft mit Kalender- und To-Do-Zugriff.">Each item with the Outlook box and a date or repeat rule goes as an appointment into the Outlook calendar of the account under Settings → Mail (Microsoft Graph); addresses under "Assigned to" are invited. Items set to "Task" and checklists become tasks in Microsoft To Do (list "TrackerApp"); ticked off there, the item is closed. Changed items are updated; unticked, closed and deleted ones are removed (closed tasks are ticked off). This already happens when an item is saved; the job catches up on failures. Needs the Microsoft sign-in with calendar and To Do access.</small></div>
+          <small class="hint job-sync" data-de="Jeder Eintrag mit Haken „Outlook“ und einem Datum oder einer Wiederholung kommt als Termin in den Outlook-Kalender des Kontos unter Einstellungen → Mail (Microsoft Graph); Adressen unter „Zugewiesen an“ werden eingeladen. Einträge mit der Auswahl „Aufgabe“ und Checklisten werden Aufgaben in Microsoft To Do (Liste „TrackerApp“); dort abgehakt, wird der Eintrag abgeschlossen. Geänderte Einträge werden aktualisiert, Einträge ohne Haken, abgeschlossene und gelöschte entfernt (abgeschlossene Aufgaben werden abgehakt). Ist ein zweites Konto verbunden, kommen die seiner Adresse zugewiesenen Einträge dorthin. Das geschieht schon beim Speichern eines Eintrags; der Job holt Fehlgeschlagenes nach. Voraussetzung: Anmeldung mit Microsoft mit Kalender- und To-Do-Zugriff.">Each item with the Outlook box and a date or repeat rule goes as an appointment into the Outlook calendar of the account under Settings → Mail (Microsoft Graph); addresses under "Assigned to" are invited. Items set to "Task" and checklists become tasks in Microsoft To Do (list "TrackerApp"); ticked off there, the item is closed. Changed items are updated; unticked, closed and deleted ones are removed (closed tasks are ticked off). With a second account connected, items assigned to its address go there. This already happens when an item is saved; the job catches up on failures. Needs the Microsoft sign-in with calendar and To Do access.</small></div>
         <div class="grid2">
           <div class="field"><label for="jName" data-de="Name">Name</label><input id="jName" maxlength="100" autocomplete="off"></div>
           <div class="field job-report"><label for="jTo" data-de="Empfänger (Komma-getrennt)">Recipients (comma separated)</label><input id="jTo" maxlength="2000" autocomplete="off" placeholder="name@example.com, …"></div>
@@ -970,6 +970,25 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
         <button class="btn btn-primary btn-sm" id="mSave" type="button" data-de="Speichern">Save</button>
         <input id="mTestTo" maxlength="200" autocomplete="off" placeholder="Test mail to" data-de-ph="Testmail an" aria-label="Test mail to" data-de-aria="Testmail an">
         <button class="btn btn-sm" id="mTest" type="button" data-de="Testmail senden">Send test mail</button>
+      </div>
+      <div class="oauth-box" id="workBox">
+        <h3 class="lbl" data-de="Zweites Microsoft-Konto für Termine und Aufgaben">Second Microsoft account for appointments and tasks</h3>
+        <p class="hint" data-de="Einträge mit Haken „Outlook“, die dieser Adresse zugewiesen sind, kommen in den Kalender bzw. in To Do dieses Kontos. Alle anderen bleiben beim Konto oben. Mails gehen weiter über das Konto oben.">Items with the Outlook box that are assigned to this address go to the calendar or To Do of this account. All others stay with the account above. Mail still goes through the account above.</p>
+        <p class="hint" data-de="App-Registrierung im Verzeichnis der Firma: Umleitungs-URI (Typ „Web“) wie oben, delegierte Berechtigungen Calendars.ReadWrite, Tasks.ReadWrite und offline_access, dazu ein geheimer Clientschlüssel.">App registration in the company's directory: redirect URI (type "Web") as above, delegated permissions Calendars.ReadWrite, Tasks.ReadWrite and offline_access, and a client secret.</p>
+        <div class="field"><span class="lbl" data-de="Umleitungs-URI">Redirect URI</span><code class="oauth-uri" id="wRedirect"></code></div>
+        <div class="grid2">
+          <div class="field"><label for="wAddress" data-de="Einträge zugewiesen an">Items assigned to</label><input id="wAddress" maxlength="200" autocomplete="off" spellcheck="false" placeholder="name@company.com"></div>
+          <div class="field"><label for="wTenant" data-de="Mandant (Firmendomäne oder Mandanten-ID)">Tenant (company domain or tenant ID)</label><input id="wTenant" maxlength="100" autocomplete="off" spellcheck="false" placeholder="company.com"></div>
+          <div class="field"><label for="wClientId" data-de="Anwendungs-ID (Client-ID)">Application (client) ID</label><input id="wClientId" maxlength="36" autocomplete="off" spellcheck="false" placeholder="1a2b3c4d-…"></div>
+          <div class="field"><label for="wSecret" data-de="Geheimer Clientschlüssel (Wert)">Client secret (value)</label><input id="wSecret" type="password" maxlength="500" autocomplete="new-password"></div>
+        </div>
+        <div class="oauth-state"><span id="wState"></span></div>
+        <p class="err" id="wErr" hidden></p>
+        <div class="oauth-state">
+          <button class="btn btn-sm btn-primary" id="wSave" type="button" data-de="Speichern">Save</button>
+          <button class="btn btn-sm btn-accent" id="wConnect" type="button" data-de="Mit Microsoft verbinden">Connect with Microsoft</button>
+          <button class="btn btn-sm" id="wRemove" type="button" hidden></button>
+        </div>
       </div>
     </div>
 
@@ -1339,7 +1358,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
     notesHtml: typeof d.notesHtml === "string" ? d.notesHtml.slice(0, 200000) : "",
     attachments: Array.isArray(d.attachments) ? d.attachments.slice(0, 30).map(cleanAtt).filter(Boolean) : [],
     // Outlook appointment: the state of the last run of the Outlook job (server only)
-    cal: d.cal && typeof d.cal === "object" ? { status: s(d.cal.status, 20), message: s(d.cal.message, 300), to: Array.isArray(d.cal.to) ? d.cal.to.slice(0, 20).map((x) => s(x, 200)) : [], at: +d.cal.at || 0, kind: d.cal.kind === "task" ? "task" : "event" } : null,
+    cal: d.cal && typeof d.cal === "object" ? { status: s(d.cal.status, 20), message: s(d.cal.message, 300), to: Array.isArray(d.cal.to) ? d.cal.to.slice(0, 20).map((x) => s(x, 200)) : [], at: +d.cal.at || 0, kind: d.cal.kind === "task" ? "task" : "event", work: !!d.cal.work } : null,
     createdAt: +d.createdAt || 0,
     updatedAt: +d.updatedAt || 0,
   });
@@ -3110,6 +3129,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
   });
 
   $("cancelBtn").addEventListener("click", () => { dropDraft(); $("dlg").close(); });
+  let workAddrs = [];   // addresses whose items go to the second Microsoft account
   // the line under "Assigned to": what the Outlook job did with this item, or what it still needs
   function calState(it) {
     const box = $("fCalState"), c = it && it.cal, on = $("fOutlook").checked;
@@ -3119,7 +3139,12 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
     if (srvMode && (on || (c && c.status === "sent"))) {
       const sched = readSched(), to = c && c.to && c.to.length ? L(", attendees: ", ", Teilnehmer: ") + c.to.join(", ") : "";
       const task = !!sched.checklist || $("fOutlookKind").value === "task";
-      if (on && c && c.status === "sent" && (c.kind === "task") !== task && (task || sched.due || sched.rep))
+      const mine = $("fAssign").value.toLowerCase().split(/[;,\s]+/), toWork = workAddrs.some((a) => mine.includes(a));
+      const acct = toWork ? workAddrs[0] : "";
+      if (on && c && c.status === "sent" && !!c.work !== toWork && (task || sched.due || sched.rep))
+        txt = (toWork ? L("When you save, this moves to the Outlook account ", "Beim Speichern zieht der Eintrag um in das Outlook-Konto ") + acct : L("When you save, this moves to the main Outlook account", "Beim Speichern zieht der Eintrag um in das Haupt-Outlook-Konto"))
+          + (c.to && c.to.length ? L("; the attendees get a cancellation for the old appointment.", "; die Teilnehmer bekommen für den alten Termin eine Absage.") : ".");
+      else if (on && c && c.status === "sent" && (c.kind === "task") !== task && (task || sched.due || sched.rep))
         txt = task ? L("When you save, the appointment is removed and a task is created in Microsoft To Do", "Beim Speichern wird der Termin entfernt und eine Aufgabe in Microsoft To Do angelegt") + (c.to.length ? L("; the attendees get a cancellation.", "; die Teilnehmer bekommen eine Absage.") : ".")
           : L("When you save, the task is removed from Microsoft To Do and an appointment is created; addresses under Assigned to are invited.", "Beim Speichern wird die Aufgabe in Microsoft To Do entfernt und ein Termin angelegt; Adressen unter „Zugewiesen an“ werden eingeladen.");
       else if (!on && c && c.status === "sent") txt = c.kind === "task" ? L("Box unticked: the task is removed when you save.", "Haken entfernt: Die Aufgabe wird beim Speichern entfernt.") : L("Box unticked: the appointment is removed when you save.", "Haken entfernt: Der Termin wird beim Speichern entfernt.");
@@ -3133,6 +3158,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
       else if (c && c.status === "sent") txt = L("In the Outlook calendar since ", "Im Outlook-Kalender seit ") + when(c.at) + to + L(". Changes go to Outlook when you save.", ". Änderungen gehen beim Speichern an Outlook.");
       else if (c && c.status === "cancelled" && !on) txt = L("Outlook appointment removed ", "Outlook-Termin entfernt am ") + when(c.at) + ".";
       else if (on) txt = L("Saved, this goes into the Outlook calendar within seconds; addresses under Assigned to are invited.", "Nach dem Speichern kommt der Termin in wenigen Sekunden in den Outlook-Kalender; Adressen unter „Zugewiesen an“ werden eingeladen.");
+      if (on && txt && toWork && !bad && !txt.includes(acct)) txt += L(" Account: ", " Konto: ") + acct + ".";
     }
     box.textContent = txt; box.hidden = !txt; box.classList.toggle("bad", bad);
   }
@@ -3461,6 +3487,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
       if ("cards" in st) setCards(st.cards);
       if ("statuses" in st) setStatusDefs(st.statuses, st.statusRetired);
       if (st.fileTypes) setUploadTypes(st.fileTypes);
+      if (st.workAccount) workAddrs = st.workAccount;
       if (first && st.prefs && !prefsTouched) loadPrefs(st.prefs);
       first = false;
       render(); renderSettings();
@@ -3482,7 +3509,9 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
       history.replaceState(null, "", location.pathname + location.hash);
       if (isAdmin()) {
         openSettings("mail");
-        if (oauthRes.startsWith("ok:")) toast(L("Mail sign-in connected: ", "Mail-Anmeldung verbunden: ") + oauthRes.slice(3));
+        if (oauthRes.startsWith("work-ok:")) toast(L("Second account connected: ", "Zweites Konto verbunden: ") + oauthRes.slice(8));
+        else if (oauthRes.startsWith("work-")) { $("wErr").textContent = L("Connecting with Microsoft failed: ", "Verbinden mit Microsoft fehlgeschlagen: ") + oauthRes.replace(/^work-error:/, ""); $("wErr").hidden = false; }
+        else if (oauthRes.startsWith("ok:")) toast(L("Mail sign-in connected: ", "Mail-Anmeldung verbunden: ") + oauthRes.slice(3));
         else { $("mErr").textContent = L("Connecting with Microsoft failed: ", "Verbinden mit Microsoft fehlgeschlagen: ") + oauthRes.replace(/^error:/, ""); $("mErr").hidden = false; }
       }
     }
@@ -3505,7 +3534,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
 
   // ---------- query bar, Settings → Jobs and → Mail (server mode only) ----------
   // The query bar filters the list with the filter language (or JavaScript for Admins); the server evaluates it.
-  let queryIds = null, queryOn = null, jobsData = null, jobEdit = null, jobRunsOpen = null, runsArmed = null, jobArmed = null, mailData = null, mailDirty = false, ftData = null, acData = null, acEdit = null, acBusy = false, updData = null, updTimer = 0, updWas = false;
+  let queryIds = null, queryOn = null, jobsData = null, jobEdit = null, jobRunsOpen = null, runsArmed = null, jobArmed = null, mailData = null, mailDirty = false, workData = null, workDirty = false, workArmed = "", ftData = null, acData = null, acEdit = null, acBusy = false, updData = null, updTimer = 0, updWas = false;
   const fmtWhen = (t) => (t ? new Date(t).toLocaleString(lang === "de" ? "de-DE" : "en-GB", { weekday: "short", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "–");
   const apiMsg = (e) => (e && e.message) || (e && e.code) || L("Something went wrong", "Etwas ist schiefgegangen");
   const QUERY_HELP_EN = `Conditions, combined with and / or / not and brackets:
@@ -3595,6 +3624,7 @@ return items.filter(i => i.overdue && i.prioRank <= 2)
     try { jobsData = await api("GET", "/api/jobs"); } catch (e) { jobsData = { jobs: [], error: apiMsg(e) }; }
     if (isAdmin()) {
       try { mailData = await api("GET", "/api/mail"); } catch (_) { mailData = null; }
+      try { workData = await api("GET", "/api/mail/work"); } catch (_) { workData = null; }
       try { ftData = await api("GET", "/api/settings/filetypes"); } catch (_) { ftData = null; }
     }
     renderJobs(); renderMail(); renderFileTypes();
@@ -3854,6 +3884,7 @@ return items.filter(i => i.overdue && i.prioRank <= 2)
 
   // ----- mail server (Admins) -----
   function renderMail() {
+    renderWork();
     if (!srvMode || !isAdmin() || !mailData) return;
     const m = mailData;
     $("mailHint").textContent = m.source === "env"
@@ -3882,6 +3913,40 @@ return items.filter(i => i.overdue && i.prioRank <= 2)
     $("mClearPass").closest("label").hidden = !(m.hasPassword && m.source === "settings");
     $("mClearPass").checked = false;
     if (!$("mTestTo").value && srvSession && srvSession.user.email) $("mTestTo").value = srvSession.user.email;
+  }
+  // the second Microsoft account: items assigned to its address go there
+  function renderWork() {
+    $("workBox").hidden = !(srvMode && isAdmin() && workData);
+    if ($("workBox").hidden) return;
+    const w = workData;
+    $("wRedirect").textContent = (mailData && mailData.redirectUri) || "";
+    if (!workDirty) { $("wAddress").value = w.address; $("wTenant").value = w.tenant; $("wClientId").value = w.clientId; $("wSecret").value = ""; }
+    $("wSecret").placeholder = w.hasSecret ? L("saved – leave empty to keep it", "gespeichert – leer lassen zum Behalten") : "";
+    $("wState").replaceChildren(w.connected ? el("span", "chip ok", L("Connected as ", "Verbunden als ") + w.account) : el("span", "chip attn", L("Not connected", "Nicht verbunden")),
+      ...(w.connected ? [" ", w.calendar ? el("span", "chip ok", L("Calendar: yes", "Kalender: ja")) : el("span", "chip attn", L("Calendar: no access", "Kalender: kein Zugriff")),
+        " ", w.tasks ? el("span", "chip ok", L("To Do: yes", "To Do: ja")) : el("span", "chip attn", L("To Do: no access", "To Do: kein Zugriff"))] : []));
+    $("wConnect").textContent = w.connected ? L("Connect again", "Neu verbinden") : L("Connect with Microsoft", "Mit Microsoft verbinden");
+    $("wRemove").hidden = !w.clientId;
+    $("wRemove").textContent = workArmed === "force" ? L("Remove anyway (entries stay in that account)", "Trotzdem entfernen (Einträge bleiben in dem Konto)")
+      : workArmed ? L("Click again: entries move to the account above", "Nochmals klicken: Einträge ziehen zum Konto oben um") : L("Remove account", "Konto entfernen");
+  }
+  const workErr = (t) => { $("wErr").textContent = t; $("wErr").hidden = !t; };
+  async function saveWork() {
+    workErr("");
+    try {
+      const r = await api("PUT", "/api/mail/work", { address: $("wAddress").value, tenant: $("wTenant").value, clientId: $("wClientId").value, secret: $("wSecret").value });
+      workData = r.work; workDirty = false; workArmed = ""; renderWork();
+      toast(workData.connected ? L("Second account saved", "Zweites Konto gespeichert") : L("Saved – now connect with Microsoft", "Gespeichert – jetzt mit Microsoft verbinden"));
+    } catch (e) { workErr(apiMsg(e)); }
+  }
+  async function removeWorkAccount(btn) {
+    if (!workArmed) { workArmed = "move"; renderWork(); return; }
+    workErr(""); btn.disabled = true;
+    try {
+      const r = await api("POST", "/api/mail/work/remove", { force: workArmed === "force" });
+      workData = r.work; workDirty = false; workArmed = ""; toast(L("Second account removed", "Zweites Konto entfernt"));
+    } catch (e) { workArmed = e && e.code === "work_not_empty" ? "force" : ""; workErr(apiMsg(e)); }
+    finally { btn.disabled = false; renderWork(); }
   }
   function showMailAuth() {
     const a = $("mAuth").value;
@@ -4116,6 +4181,14 @@ return items.filter(i => i.overdue && i.prioRank <= 2)
     location.href = "/api/mail/oauth/start";
   });
   $("mTest").addEventListener("click", (e) => testMail(e.currentTarget));
+  $("workBox").addEventListener("input", () => { workDirty = true; });
+  $("wSave").addEventListener("click", saveWork);
+  $("wRemove").addEventListener("click", (e) => removeWorkAccount(e.currentTarget));
+  $("wConnect").addEventListener("click", () => {
+    workErr("");
+    if (workDirty || !workData || !workData.clientId) { workErr(L("Save the settings first, then connect.", "Speichern Sie die Einstellungen zuerst, dann verbinden.")); return; }
+    location.href = "/api/mail/oauth/start?account=work";
+  });
   (() => { const s = $("jDom"); for (let d = 1; d <= 31; d++) s.append(new Option(d + (lang === "de" ? "." : ""), String(d))); s.append(new Option("last / letzter", "-1")); })();
 
   async function init() {

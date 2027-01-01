@@ -112,6 +112,14 @@ Voraussetzung: Berechtigung **Tasks.ReadWrite** (Microsoft Graph, delegiert) in 
 
 **Voraussetzung Kalender-Zugriff:** Mail-Versand per OAuth2 mit Microsoft (Einstellungen → Mail). In der App-Registrierung (Azure-Portal → App-Registrierungen → die App → API-Berechtigungen → Berechtigung hinzufügen → Microsoft Graph → Delegierte Berechtigungen) zusätzlich **Calendars.ReadWrite** eintragen, dann in der TrackerApp **Neu verbinden**. Der Reiter Mail zeigt danach „Kalender: ja“. Die SMTP-Einstellungen selbst bleiben unverändert. Termine, die die erste Version per Mail-Einladung verschickt hat, erhalten beim ersten Lauf eine Absage per Mail und werden als Kalendertermin neu angelegt.
 
+**Zweites Microsoft-Konto** (Einstellungen → Mail, unten): Einträge, die der dort eingetragenen Adresse zugewiesen sind, kommen in den Kalender bzw. in To Do dieses Kontos, alle anderen in das Konto der Mail-Einstellungen. Es genügt, dass die Adresse eine von mehreren ist; die übrigen werden bei Terminen von dort eingeladen. Mails gehen weiter über das Konto der Mail-Einstellungen.
+
+1. Im Azure-Portal mit dem Firmenkonto eine App registrieren: nur dieses Verzeichnis, Umleitungs-URI vom Typ **Web** wie im Mail-Reiter angezeigt, delegierte Berechtigungen **Calendars.ReadWrite**, **Tasks.ReadWrite**, **offline_access**. Viele Firmen verlangen dafür die Zustimmung der IT.
+2. Unter **Zertifikate & Geheimnisse** einen geheimen Clientschlüssel erstellen und den **Wert** kopieren (Ablaufdatum merken).
+3. In der TrackerApp Adresse, Mandant (Firmendomäne oder Mandanten-ID), Anwendungs-ID und Schlüssel eintragen, **Speichern**, dann **Mit Microsoft verbinden**.
+
+Nach dem Verbinden ziehen die betroffenen Einträge um: Sie werden im alten Konto entfernt (Teilnehmer bekommen eine Absage) und im neuen angelegt. Ändert sich „Zugewiesen an“, zieht der Eintrag ebenso um. Läuft die Anmeldung ab, melden nur die Einträge dieses Kontos einen Fehler; nach „Neu verbinden“ holt der Outlook-Job alles nach. **Konto entfernen** verschiebt die Einträge zuerst in das andere Konto; ist das Konto nicht mehr erreichbar, lässt es sich trotzdem entfernen, die alten Termine und Aufgaben bleiben dann dort stehen.
+
 Beispiel „jeden Werktag um 6:00 die überfälligen Einträge“: Wann = Werktags, um 06:00, Auswahl = `überfällig`.
 
 **Filtersprache** (für Jobs und die Schaltfläche **Abfrage** über der Eintragsliste), deutsch oder englisch:

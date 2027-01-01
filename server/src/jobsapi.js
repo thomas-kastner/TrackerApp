@@ -1,7 +1,8 @@
 // Routes for Settings → Mail, Settings → Jobs and the query bar of the item list
 import { q, notify } from "./db.js";
 import { cleanRep } from "./schedule.js";
-import { mailView, saveMail, transport, EMAIL_RE, oauthStartUrl, oauthCallback } from "./mail.js";
+import { mailView, saveMail, transport, EMAIL_RE, oauthStartUrl, oauthCallback, oauthWhich, workView, saveWork } from "./mail.js";
+import { syncWorkItems, leaveWork } from "./calendar.js";
 import { selectItems } from "./query.js";
 import { nextRun, runJob, cleanSchedule } from "./jobrunner.js";
 import { cleanColumns, DEFAULT_COLUMNS } from "./report.js";
@@ -47,19 +48,36 @@ export async function jobsRoutes(app, { requireRole }) {
     return { ok: true, to };
   });
 
+  // ---------- second Microsoft account: items assigned to its address go there ----------
+  app.get("/mail/work", async (req) => { requireRole(req, "admin"); return workView(); });
+  app.put("/mail/work", async (req) => {
+    requireRole(req, "admin");
+    await saveWork(req.body || {}, req.user.id);
+    notify("config"); await syncWorkItems(req.log);   // another address: other items belong there now
+    return { ok: true, work: await workView() };
+  });
+  // its items move to the other account first; { force: true } removes it without (the entries stay in that account)
+  app.post("/mail/work/remove", async (req) => {
+    requireRole(req, "admin");
+    await leaveWork(!!(req.body && req.body.force), req.log);
+    notify("config"); notify("items");
+    return { ok: true, work: await workView() };
+  });
+
   // OAuth2 sign-in for the mail server: the page sends the browser here, we send it on to Microsoft
   app.get("/mail/oauth/start", { config: { rateLimit: { max: 10, timeWindow: "1 minute" } } }, async (req, reply) => {
     requireRole(req, "admin");
-    try { return reply.redirect(await oauthStartUrl(req.user.id)); }
-    catch (e) { return reply.redirect("/trackerapp?mailOauth=" + encodeURIComponent("error:" + e.message)); }
+    try { return reply.redirect(await oauthStartUrl(req.user.id, req.query.account === "work" ? "work" : "main")); }
+    catch (e) { return reply.redirect("/trackerapp?mailOauth=" + encodeURIComponent((req.query.account === "work" ? "work-" : "") + "error:" + e.message)); }
   });
   // ... and Microsoft sends it back here; the result shows in Settings → Mail
   app.get("/mail/oauth/callback", async (req, reply) => {
     requireRole(req, "admin");
     let result;
-    try { result = "ok:" + (await oauthCallback(req.query || {}, req.user.id)); notify("jobs"); }
+    const work = oauthWhich(req.query.state) === "work";
+    try { result = "ok:" + (await oauthCallback(req.query || {}, req.user.id)); notify(work ? "config" : "jobs"); if (work) await syncWorkItems(req.log); }
     catch (e) { req.log.warn({ err: e.message }, "mail oauth failed"); result = "error:" + e.message; }
-    return reply.redirect("/trackerapp?mailOauth=" + encodeURIComponent(result.slice(0, 400)));
+    return reply.redirect("/trackerapp?mailOauth=" + encodeURIComponent((work ? "work-" : "") + result.slice(0, 400)));
   });
 
   // ---------- jobs ----------
