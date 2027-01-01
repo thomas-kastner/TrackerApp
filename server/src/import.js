@@ -109,7 +109,7 @@ await tx(async (c) => {
       id, str(it.title, 200).trim() || "(untitled)", statusList.some((x) => x.id === it.status) ? it.status : firstOpen(statusList), PRIOS.includes(it.prio) ? it.prio : "med",
       str(it.company, 60), str(it.category, 60), !rep && !checklist && DATE_RE.test(it.due || "") ? it.due : null, !rep && !checklist && TIME_RE.test(it.dueTime || "") ? it.dueTime : "",
       rep ? JSON.stringify(rep) : null, str(it.notes, 20000), html,
-      JSON.stringify(atts.map((a) => ({ id: a.id, name: str(a.name, 200), size: +a.size || 0, type: str(a.type, 100) }))), ts(it.createdAt), ts(it.updatedAt), nums.get(id), cleanAssigned(it.assigned, false), it.private === true, checklist, it.outlook === true, it.outlookKind === "task" ? "task" : "event",
+      JSON.stringify(atts.map((a) => ({ id: a.id, name: str(a.name, 200), size: +a.size || 0, type: str(a.type, 100) }))), ts(it.createdAt), ts(it.updatedAt), nums.get(id), cleanAssigned(it.assigned, false), it.private === true, checklist, it.outlook === true, it.outlookKind === "task" || (checklist && !it.outlookKind) ? "task" : "event",
     ]);
     stats.items += r.rowCount;
   }

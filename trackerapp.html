@@ -882,7 +882,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
       <div class="job-form" id="jobForm" hidden>
         <div class="field"><label for="jAction" data-de="Art des Jobs">Kind of job</label>
           <select id="jAction"><option value="mail_report" data-de="Liste per Mail (Excel)">List by mail (Excel)</option><option value="outlook_sync" data-de="Outlook-Termine (Einträge mit Haken „Outlook“)">Outlook appointments (items with the Outlook box)</option></select>
-          <small class="hint job-sync" data-de="Jeder Eintrag mit Haken „Outlook“ und einem Datum oder einer Wiederholung kommt als Termin in den Outlook-Kalender des Kontos unter Einstellungen → Mail (Microsoft Graph); Adressen unter „Zugewiesen an“ werden eingeladen. Einträge mit der Auswahl „Aufgabe“ und Checklisten werden Aufgaben in Microsoft To Do (Liste „TrackerApp“); dort abgehakt, wird der Eintrag abgeschlossen. Geänderte Einträge werden aktualisiert, Einträge ohne Haken, abgeschlossene und gelöschte entfernt (abgeschlossene Aufgaben werden abgehakt). Ist ein zweites Konto verbunden, kommen die seiner Adresse zugewiesenen Einträge dorthin. Das geschieht schon beim Speichern eines Eintrags; der Job holt Fehlgeschlagenes nach. Voraussetzung: Anmeldung mit Microsoft mit Kalender- und To-Do-Zugriff.">Each item with the Outlook box and a date or repeat rule goes as an appointment into the Outlook calendar of the account under Settings → Mail (Microsoft Graph); addresses under "Assigned to" are invited. Items set to "Task" and checklists become tasks in Microsoft To Do (list "TrackerApp"); ticked off there, the item is closed. Changed items are updated; unticked, closed and deleted ones are removed (closed tasks are ticked off). With a second account connected, items assigned to its address go there. This already happens when an item is saved; the job catches up on failures. Needs the Microsoft sign-in with calendar and To Do access.</small></div>
+          <small class="hint job-sync" data-de="Jeder Eintrag mit Haken „Outlook“ und einem Datum oder einer Wiederholung kommt als Termin in den Outlook-Kalender des Kontos unter Einstellungen → Mail (Microsoft Graph); Adressen unter „Zugewiesen an“ werden eingeladen. Einträge mit der Auswahl „Aufgabe“ werden Aufgaben in Microsoft To Do (Liste „TrackerApp“); dort abgehakt, wird der Eintrag abgeschlossen. Geänderte Einträge werden aktualisiert, Einträge ohne Haken, abgeschlossene und gelöschte entfernt (abgeschlossene Aufgaben werden abgehakt). Ist ein zweites Konto verbunden, kommen die seiner Adresse zugewiesenen Einträge dorthin. Das geschieht schon beim Speichern eines Eintrags; der Job holt Fehlgeschlagenes nach. Voraussetzung: Anmeldung mit Microsoft mit Kalender- und To-Do-Zugriff.">Each item with the Outlook box and a date or repeat rule goes as an appointment into the Outlook calendar of the account under Settings → Mail (Microsoft Graph); addresses under "Assigned to" are invited. Items set to "Task" become tasks in Microsoft To Do (list "TrackerApp"); ticked off there, the item is closed. Changed items are updated; unticked, closed and deleted ones are removed (closed tasks are ticked off). With a second account connected, items assigned to its address go there. This already happens when an item is saved; the job catches up on failures. Needs the Microsoft sign-in with calendar and To Do access.</small></div>
         <div class="grid2">
           <div class="field"><label for="jName" data-de="Name">Name</label><input id="jName" maxlength="100" autocomplete="off"></div>
           <div class="field job-report"><label for="jTo" data-de="Empfänger (Komma-getrennt)">Recipients (comma separated)</label><input id="jTo" maxlength="2000" autocomplete="off" placeholder="name@example.com, …"></div>
@@ -1566,7 +1566,7 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
       const olk = el("td", "hide-sm privcell"), ocb = el("input");
       ocb.type = "checkbox"; ocb.checked = !!it.outlook; ocb.disabled = !canWrite; ocb.dataset.outlookId = it.id;
       ocb.setAttribute("aria-label", "Outlook: " + it.title);
-      if (it.outlook) ocb.title = it.checklist || it.outlookKind === "task" ? L("Task in Microsoft To Do", "Aufgabe in Microsoft To Do") : L("Appointment in the Outlook calendar", "Termin im Outlook-Kalender");
+      if (it.outlook) ocb.title = it.outlookKind === "task" ? L("Task in Microsoft To Do", "Aufgabe in Microsoft To Do") : L("Appointment in the Outlook calendar", "Termin im Outlook-Kalender");
       olk.append(ocb);
       const late = isLate(it);
       let due;
@@ -2802,8 +2802,8 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
     } catch (err) { toast(errText(err)); btn.disabled = false; }
   }
 
-  // the Outlook field in the change log: ✓ = appointment (or a checklist), ✓ To Do = task
-  const olText = (x) => (x.outlook ? (x.outlookKind === "task" && !x.checklist ? "✓ To Do" : "✓") : "");
+  // the Outlook field in the change log: ✓ = appointment, ✓ To Do = task
+  const olText = (x) => (x.outlook ? (x.outlookKind === "task" ? "✓ To Do" : "✓") : "");
 
   // a checkbox in the list (Private, Outlook): save the one field and log it
   async function setFlag(field, id, on, box) {
@@ -3134,11 +3134,11 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
   function calState(it) {
     const box = $("fCalState"), c = it && it.cal, on = $("fOutlook").checked;
     let txt = "", bad = false;
-    $("fOutlookKind").hidden = !on || !!readSched().checklist;   // a checklist is always a task
+    $("fOutlookKind").hidden = !on;
     const when = (t) => (t ? stamp(t) : "");
     if (srvMode && (on || (c && c.status === "sent"))) {
       const sched = readSched(), to = c && c.to && c.to.length ? L(", attendees: ", ", Teilnehmer: ") + c.to.join(", ") : "";
-      const task = !!sched.checklist || $("fOutlookKind").value === "task";
+      const task = $("fOutlookKind").value === "task";
       const mine = $("fAssign").value.toLowerCase().split(/[;,\s]+/), toWork = workAddrs.some((a) => mine.includes(a));
       const acct = toWork ? workAddrs[0] : "";
       if (on && c && c.status === "sent" && !!c.work !== toWork && (task || sched.due || sched.rep))
@@ -3153,7 +3153,10 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
         else if (on && c && c.status === "sent" && c.kind === "task") txt = L("Task in Microsoft To Do (list TrackerApp) since ", "Aufgabe in Microsoft To Do (Liste TrackerApp) seit ") + when(c.at) + L(". Changes go there when you save. ", ". Änderungen gehen beim Speichern dorthin. ") + (sched.rep ? L("Ticked off there, the next task follows.", "Nach dem Abhaken dort kommt die nächste Aufgabe.") : L("Ticked off there, this item is closed within about 2 minutes.", "Dort abgehakt, wird der Eintrag in etwa 2 Minuten abgeschlossen."));
         else if (on) txt = L("Saved, this goes as a task into Microsoft To Do (list TrackerApp) within seconds. Addresses under Assigned to are not invited.", "Nach dem Speichern kommt der Eintrag in wenigen Sekunden als Aufgabe in Microsoft To Do (Liste TrackerApp). Adressen unter „Zugewiesen an“ werden nicht eingeladen.");
       }
-      else if (on && !sched.err && !sched.due && !sched.rep) { txt = L("For an Outlook appointment the item needs a date or a repeat rule.", "Für einen Outlook-Termin braucht der Eintrag ein Datum oder eine Wiederholung."); bad = true; }
+      else if (on && !sched.err && !sched.due && !sched.rep) {
+        txt = L("For an Outlook appointment the item needs a date or a repeat rule.", "Für einen Outlook-Termin braucht der Eintrag ein Datum oder eine Wiederholung.")
+          + (c && c.status === "sent" ? (c.kind === "task" ? L(" When you save, the task is removed.", " Beim Speichern wird die Aufgabe entfernt.") : L(" When you save, the appointment is removed.", " Beim Speichern wird der Termin entfernt.")) : ""); bad = true;
+      }
       else if (c && c.status === "error") { txt = L("Outlook appointment failed: ", "Outlook-Termin fehlgeschlagen: ") + c.message + L(" – tried again with the next save or the next run of the Outlook job.", " – neuer Versuch beim nächsten Speichern oder Lauf des Outlook-Jobs."); bad = true; }
       else if (c && c.status === "sent") txt = L("In the Outlook calendar since ", "Im Outlook-Kalender seit ") + when(c.at) + to + L(". Changes go to Outlook when you save.", ". Änderungen gehen beim Speichern an Outlook.");
       else if (c && c.status === "cancelled" && !on) txt = L("Outlook appointment removed ", "Outlook-Termin entfernt am ") + when(c.at) + ".";
@@ -3163,6 +3166,8 @@ form.edit { display: grid; gap: 14px; padding: 18px 20px 20px; }
     box.textContent = txt; box.hidden = !txt; box.classList.toggle("bad", bad);
   }
 
+  // a checklist has no date, so "Task" is preselected when Outlook is ticked for it; it can be changed like for any item
+  ["fOutlook", "fDueKind"].forEach((id) => $(id).addEventListener("change", () => { if ($("fOutlook").checked && $("fDueKind").value === "check") $("fOutlookKind").value = "task"; }));
   ["fOutlook", "fOutlookKind", "fAssign", "fDueKind", "fDue"].forEach((id) => $(id).addEventListener("change", () => calState(items.find((i) => i.id === editingId))));
   $("histBtn").addEventListener("click", () => {
     histOpen = !histOpen;

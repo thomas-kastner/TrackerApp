@@ -37,7 +37,7 @@ const GUID_RE = /^[0-9a-fA-F-]{36}$/;
 const MS_SCOPE = "offline_access openid email https://outlook.office.com/SMTP.Send";
 // Outlook appointments are written into the connected account's calendar with Microsoft Graph. The sign-in asks
 // for both; a token is always for one of them (Microsoft refuses scopes of two services in one token request).
-// Checklist items become Microsoft To Do tasks (Tasks.ReadWrite).
+// Items with the choice "task" become Microsoft To Do tasks (Tasks.ReadWrite).
 export const GRAPH_SCOPE = "offline_access https://graph.microsoft.com/Calendars.ReadWrite";
 export const TASKS_SCOPE = "offline_access https://graph.microsoft.com/Tasks.ReadWrite";
 const SIGNIN_SCOPE = MS_SCOPE + " https://graph.microsoft.com/Calendars.ReadWrite https://graph.microsoft.com/Tasks.ReadWrite";

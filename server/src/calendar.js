@@ -230,7 +230,6 @@ export function graphClient(account = "main") {
 const TASK_LIST = "TrackerApp";
 function taskSnap(it, done, occ) {
   const s = { title: it.title, prio: it.prio, done, notes: String(it.notes || "").slice(0, 8000), num: it.num };
-  if (it.checklist) return s;
   const rep = cleanRep(it.rep);
   if (rep) Object.assign(s, { rep, due: occ || "", dueTime: rep.t || "" });
   else if (it.due) Object.assign(s, { due: it.due, dueTime: it.dueTime || "" });
@@ -422,9 +421,9 @@ async function syncRun({ lang = "de", graph, mail: givenMail, only, duration = D
     const to = it ? recipientsOf(it.assigned).filter((a) => (account === "work" ? !work.addresses.includes(a) : a !== own)) : [];
     const snap = it ? snapshot(it) : null;
     let isClosed = !!(it && closed.has(it.status));
-    // checklists and items with the choice "task" become To Do tasks (closed = completed), a date is not needed there;
+    // items with the choice "task" become To Do tasks (closed = completed), a date is not needed there;
     // the others become appointments once they have a date or rule
-    const kind = it && it.outlook ? (it.checklist || it.outlookKind === "task" ? "task" : !isClosed && firstStart(snap) ? "event" : null) : null;
+    const kind = it && it.outlook ? (it.outlookKind === "task" ? "task" : !isClosed && firstStart(snap) ? "event" : null) : null;
     const legacy = row && !row.event_id && row.seq >= 0 && row.status === "sent" && (row.recipients || []).length;
     const live = row && (row.event_id || legacy);
     try {
@@ -433,7 +432,7 @@ async function syncRun({ lang = "de", graph, mail: givenMail, only, duration = D
         let tsnap = null, was = "", nextTask = false;
         if (kind === "task") {
           const was1 = row && row.event_id && row.kind === "task";   // a task before, perhaps in the other account
-          const old = (was1 && row.snapshot) || {}, rep = it.checklist ? null : cleanRep(it.rep);
+          const old = (was1 && row.snapshot) || {}, rep = cleanRep(it.rep);
           const sameRep = !!rep && JSON.stringify(cleanRep(old.rep)) === JSON.stringify(rep);
           let occ = rep ? occurrence(rep, sameRep ? old.due : "", false) : "";
           was = isClosed ? old.was || "" : "";
